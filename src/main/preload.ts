@@ -95,8 +95,10 @@ contextBridge.exposeInMainWorld('storeSmartAPI', {
     ipcRenderer.invoke('activate-license', key),
   incrementAiChat: (): Promise<void> =>
     ipcRenderer.invoke('increment-ai-chat'),
-  incrementAction: (): Promise<void> =>
-    ipcRenderer.invoke('increment-action'),
+  incrementMove: (): Promise<void> =>
+    ipcRenderer.invoke('increment-move'),
+  incrementDelete: (): Promise<void> =>
+    ipcRenderer.invoke('increment-delete'),
 
   // Admin
   adminVerifyPassword: (pwd: string): Promise<boolean> => ipcRenderer.invoke('admin-verify-password', pwd),

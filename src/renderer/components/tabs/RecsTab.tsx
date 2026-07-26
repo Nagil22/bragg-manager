@@ -10,13 +10,14 @@ interface Props {
   aiEnabled:       boolean;
   onSkip:          (id: string) => void;
   onActionSuccess: (rec: Recommendation) => void;
-  actionsLeft:     number;
+  movesLeft:       number;
+  deletesLeft:     number;
   onShowPaywall:   () => void;
 }
 
 type ViewMode = 'list' | 'grid';
 
-function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionSuccess, actionsLeft, onShowPaywall }: Props) {
+function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionSuccess, movesLeft, deletesLeft, onShowPaywall }: Props) {
   const [viewMode, setViewMode]       = useState<ViewMode>('list');
   const [showBackToTop, setShowBackToTop] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -107,7 +108,7 @@ function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionSuccess
                 viewMode={viewMode}
                 onSkip={onSkip}
                 onActionSuccess={onActionSuccess}
-                actionsLeft={actionsLeft}
+                actionsLeft={rec.type === 'delete' ? deletesLeft : movesLeft}
                 onShowPaywall={onShowPaywall}
               />
             </div>

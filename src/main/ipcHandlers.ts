@@ -9,7 +9,7 @@ import { enhanceWithAI }                      from './engine/aiEnhancer';
 import { chatWithAI }                         from './engine/chatAI';
 import { detectDrive, executeAction, moveToDrive, moveWithAISuggestions } from './scanner/driveActions';
 import { getApiKey, setApiKey, clearApiKey }  from './config';
-import { getLicenseState, activateLicense, incrementScanCount, resetScanCount, setProMode, incrementAiChatCount, incrementActionCount } from './license';
+import { getLicenseState, activateLicense, incrementScanCount, resetScanCount, setProMode, incrementAiChatCount, incrementMoveCount, incrementDeleteCount } from './license';
 import { ADMIN_PASSWORD } from './adminSecret';
 import { FileMeta, Recommendation, StorageAction, ChatMessage, ScanContext } from '../shared/types';
 
@@ -263,8 +263,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('get-license-state',      () => getLicenseState());
   ipcMain.handle('activate-license',       async (_e: IpcMainInvokeEvent, key: string) => activateLicense(key));
-  ipcMain.handle('increment-ai-chat',      () => incrementAiChatCount());
-  ipcMain.handle('increment-action',       () => incrementActionCount());
+  ipcMain.handle('increment-ai-chat',  () => incrementAiChatCount());
+  ipcMain.handle('increment-move',     () => incrementMoveCount());
+  ipcMain.handle('increment-delete',   () => incrementDeleteCount());
 
   // ── Admin (developer-only) ────────────────────────────────────────────────
   ipcMain.handle('admin-verify-password', (_e: IpcMainInvokeEvent, pwd: string): boolean => {

@@ -9,7 +9,8 @@ export interface LicenseState {
   nextScanAllowedAt?: number;
   resetsAt?:          number;
   aiChatCount:        number;
-  actionCount:        number;
+  moveCount:          number;
+  deleteCount:        number;
 }
 
 declare global {
@@ -81,7 +82,8 @@ declare global {
       getLicenseState: () => Promise<LicenseState>;
       activateLicense: (key: string) => Promise<{ success: boolean; message: string }>;
       incrementAiChat: () => Promise<void>;
-      incrementAction: () => Promise<void>;
+      incrementMove:   () => Promise<void>;
+      incrementDelete: () => Promise<void>;
 
       // Admin
       adminVerifyPassword: (pwd: string) => Promise<boolean>;

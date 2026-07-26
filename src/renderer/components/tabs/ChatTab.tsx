@@ -4,6 +4,8 @@ import { LicenseState } from '../../types/global';
 import { useChat } from '../../hooks/useChat';
 import { COLORS, FONT } from '../constants';
 
+const FREE_AI_CHAT_LIMIT = 1;
+
 interface Props {
   scanContext:    ScanContext | null;
   license:        LicenseState;
@@ -29,11 +31,18 @@ function ChatTab({ scanContext, license, onShowPaywall, onAfterChat }: Props) {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isThinking]);
 
+  const chatsLeft = license.isPro ? Infinity : Math.max(0, FREE_AI_CHAT_LIMIT - (license.aiChatCount ?? 0));
+
   const handleSend = () => {
     const text = input.trim();
     if (!text || !scanContext || isThinking) return;
+    if (chatsLeft <= 0) { onShowPaywall(); return; }
     setInput('');
-    send(text, scanContext);
+    send(text, scanContext, () => {
+      if (!license.isPro) {
+        window.storeSmartAPI.incrementAiChat().then(onAfterChat).catch(() => {});
+      }
+    });
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
 
@@ -50,29 +59,6 @@ function ChatTab({ scanContext, license, onShowPaywall, onAfterChat }: Props) {
     e.target.style.height = 'auto';
     e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
   };
-
-  // ── Pro gate ──────────────────────────────────────────────────────────────
-  if (!license.isPro) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 16, padding: 32 }}>
-        <div style={{ fontSize: 40 }}>🔒</div>
-        <div style={{ fontSize: 15, fontWeight: 600, color: COLORS.textPrimary }}>AI Chat is a Pro feature</div>
-        <div style={{ fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', maxWidth: 340, lineHeight: 1.6 }}>
-          Ask questions like "What's safe to delete?", "What are these .rlib files?", or "Which folder is taking the most space?" Upgrade to unlock unlimited AI chat.
-        </div>
-        <button
-          onClick={onShowPaywall}
-          style={{
-            padding: '10px 24px', borderRadius: 10, cursor: 'pointer',
-            background: COLORS.accentDim, border: `1px solid rgba(0,212,184,0.4)`,
-            color: COLORS.accent, fontSize: 13, fontWeight: 600, fontFamily: FONT.sans,
-          }}
-        >
-          Upgrade to Pro →
-        </button>
-      </div>
-    );
-  }
 
   // ── No scan state ─────────────────────────────────────────────────────────
   if (!scanContext) {
@@ -209,6 +195,15 @@ function ChatTab({ scanContext, license, onShowPaywall, onAfterChat }: Props) {
 
         <div ref={bottomRef} />
       </div>
+
+      {/* Free tier hint */}
+      {!license.isPro && (
+        <div style={{ fontSize: 11, color: chatsLeft === 0 ? COLORS.red : COLORS.textMuted, textAlign: 'center', paddingBottom: 6, flexShrink: 0 }}>
+          {chatsLeft === 0
+            ? <>Free question used · <button onClick={onShowPaywall} style={{ background: 'none', border: 'none', color: COLORS.accent, fontSize: 11, cursor: 'pointer', padding: 0, fontFamily: FONT.sans }}>Upgrade for unlimited →</button></>
+            : `${chatsLeft} free question${chatsLeft !== 1 ? 's' : ''} remaining`}
+        </div>
+      )}
 
       {/* Input bar */}
       <div style={{

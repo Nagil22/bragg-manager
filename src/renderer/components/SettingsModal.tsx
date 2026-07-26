@@ -18,7 +18,7 @@ export default function SettingsModal({ onClose }: Props) {
   const [hasKey, setHasKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
-  const [license, setLicense] = useState<LicenseState>({ scanCount: 0, isPro: false, trialExpired: false, scanCooldownActive: false, aiChatCount: 0, actionCount: 0 });
+  const [license, setLicense] = useState<LicenseState>({ scanCount: 0, isPro: false, trialExpired: false, scanCooldownActive: false, aiChatCount: 0, moveCount: 0, deleteCount: 0 });
   const [licKeyInput, setLicKeyInput] = useState('');
   const [licActivating, setLicActivating] = useState(false);
   const [licError, setLicError] = useState<string | null>(null);

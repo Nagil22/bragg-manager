@@ -20,9 +20,11 @@ import FileBrowserTab from './tabs/FileBrowserTab';
 import ChatTab from './tabs/ChatTab';
 
 type NavItem = 'dashboard' | 'recommendations' | 'files' | 'drive' | 'chat';
-const FREE_SCAN_LIMIT   = 4;
-const FREE_ACTION_LIMIT = 2;
-const SCAN_COOLDOWN_MS  = 3 * 60 * 60 * 1000;
+const FREE_SCAN_LIMIT    = 4;
+const FREE_MOVE_LIMIT    = 3;
+const FREE_DELETE_LIMIT  = 3;
+const FREE_AI_CHAT_LIMIT = 1;
+const SCAN_COOLDOWN_MS   = 3 * 60 * 60 * 1000;
 
 // Files eligible for drive archiving: media > 50 MB
 function getDriveFileCandidates(files: FileMeta[]): FileMeta[] {
@@ -126,7 +128,7 @@ export default function StorageManager() {
   const [showSettings,  setShowSettings]  = useState(false);
   const [license,       setLicense]       = useState<LicenseState>({
     scanCount: 0, isPro: false, trialExpired: false, scanCooldownActive: false,
-    aiChatCount: 0, actionCount: 0,
+    aiChatCount: 0, moveCount: 0, deleteCount: 0,
   });
   const [showPaywall,   setShowPaywall]   = useState(false);
   const [drive,         setDrive]         = useState<DriveInfo | null>(null);
@@ -207,7 +209,8 @@ export default function StorageManager() {
   const driveCandidateBytes = useMemo(() => driveCandidates.reduce((s, f) => s + f.size, 0), [driveCandidates]);
 
   const trialScansLeft = Math.max(0, FREE_SCAN_LIMIT - license.scanCount);
-  const actionsLeft    = license.isPro ? Infinity : Math.max(0, FREE_ACTION_LIMIT - (license.actionCount ?? 0));
+  const movesLeft      = license.isPro ? Infinity : Math.max(0, FREE_MOVE_LIMIT   - (license.moveCount   ?? 0));
+  const deletesLeft    = license.isPro ? Infinity : Math.max(0, FREE_DELETE_LIMIT - (license.deleteCount ?? 0));
 
   // ── Scan flow ────────────────────────────────────────────────────────────
 
@@ -238,7 +241,11 @@ export default function StorageManager() {
     setFreedBytes(prev => prev + rec.sizeBytes);
     await removeFiles(new Set(rec.files.map((f: FileMeta) => f.id)));
     if (!license.isPro) {
-      window.storeSmartAPI.incrementAction().catch(() => {});
+      if (rec.type === 'delete') {
+        window.storeSmartAPI.incrementDelete().catch(() => {});
+      } else {
+        window.storeSmartAPI.incrementMove().catch(() => {});
+      }
       refreshLicense();
     }
   }, [license.isPro, removeFiles, refreshLicense]);
@@ -336,12 +343,18 @@ export default function StorageManager() {
           {/* Usage rows */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 9 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: COLORS.textMuted }}>
-              <span>Actions</span>
-              <span style={{ color: actionsLeft === 0 ? COLORS.red : COLORS.textMuted }}>{actionsLeft}/{FREE_ACTION_LIMIT}</span>
+              <span>Deletes</span>
+              <span style={{ color: deletesLeft === 0 ? COLORS.red : COLORS.textMuted }}>{deletesLeft}/{FREE_DELETE_LIMIT}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: COLORS.textMuted }}>
+              <span>Moves</span>
+              <span style={{ color: movesLeft === 0 ? COLORS.red : COLORS.textMuted }}>{movesLeft}/{FREE_MOVE_LIMIT}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: COLORS.textMuted }}>
               <span>AI Ask</span>
-              <span style={{ color: COLORS.purple }}>Pro only</span>
+              <span style={{ color: (license.aiChatCount ?? 0) >= FREE_AI_CHAT_LIMIT ? COLORS.red : COLORS.textMuted }}>
+                {Math.max(0, FREE_AI_CHAT_LIMIT - (license.aiChatCount ?? 0))}/{FREE_AI_CHAT_LIMIT}
+              </span>
             </div>
           </div>
           <button onClick={() => setShowPaywall(true)} style={{
@@ -600,7 +613,8 @@ export default function StorageManager() {
               aiEnabled={useAI}
               onSkip={skipRec}
               onActionSuccess={handleActionSuccess}
-              actionsLeft={actionsLeft}
+              movesLeft={movesLeft}
+              deletesLeft={deletesLeft}
               onShowPaywall={() => setShowPaywall(true)}
             />
           </ErrorBoundary>
