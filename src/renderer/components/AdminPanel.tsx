@@ -24,10 +24,13 @@ interface GumroadSale {
   chargebacked: boolean;
 }
 
-type Tab = 'license' | 'subscribers';
+type Tab = 'license' | 'ai' | 'subscribers';
 
 export default function AdminPanel({ license, onLicenseChange, onClose, unlocked, onUnlock }: Props) {
   const [tab, setTab]           = useState<Tab>('license');
+  const [apiKey, setApiKey]     = useState('');
+  const [keyStatus, setKeyStatus] = useState<'unknown' | 'set' | 'env' | 'none'>('unknown');
+  const [savingKey, setSavingKey] = useState(false);
   const [token, setToken]       = useState('');
   const [sales, setSales]       = useState<GumroadSale[]>([]);
   const [loading, setLoading]   = useState(false);
@@ -58,6 +61,34 @@ export default function AdminPanel({ license, onLicenseChange, onClose, unlocked
   // Load saved token on mount
   useEffect(() => {
     window.storeSmartAPI.adminLoadToken().then(t => { if (t) setToken(t); }).catch(() => {});
+  }, []);
+
+  // Check current API key status when AI tab opens
+  useEffect(() => {
+    if (tab !== 'ai') return;
+    window.storeSmartAPI.getApiKey().then(k => {
+      setKeyStatus(k ? 'set' : 'none');
+    }).catch(() => setKeyStatus('none'));
+  }, [tab]);
+
+  const handleSaveKey = useCallback(async () => {
+    if (!apiKey.trim()) return;
+    setSavingKey(true);
+    try {
+      await window.storeSmartAPI.setApiKey(apiKey.trim());
+      setApiKey('');
+      setKeyStatus('set');
+      showToast('API key saved');
+    } catch { showToast('Failed to save key'); }
+    finally { setSavingKey(false); }
+  }, [apiKey]);
+
+  const handleClearKey = useCallback(async () => {
+    try {
+      await window.storeSmartAPI.clearApiKey();
+      setKeyStatus('none');
+      showToast('API key cleared');
+    } catch { showToast('Failed to clear key'); }
   }, []);
 
   const showToast = (msg: string) => {
@@ -208,7 +239,7 @@ export default function AdminPanel({ license, onLicenseChange, onClose, unlocked
 
         {/* Tabs */}
         <div style={{ display: 'flex', gap: 4, padding: '14px 22px 0' }}>
-          {(['license', 'subscribers'] as Tab[]).map(t => (
+          {(['license', 'ai', 'subscribers'] as Tab[]).map(t => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -284,6 +315,80 @@ export default function AdminPanel({ license, onLicenseChange, onClose, unlocked
                 }}>
                   {JSON.stringify(license, null, 2)}
                 </pre>
+              </div>
+            </div>
+          )}
+
+          {/* ── AI TAB ── */}
+          {tab === 'ai' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Status */}
+              <div style={{
+                padding: '12px 14px', borderRadius: 10,
+                background: keyStatus === 'set' ? COLORS.accentDim : COLORS.surfaceHover,
+                border: `1px solid ${keyStatus === 'set' ? 'rgba(0,212,184,0.3)' : COLORS.border}`,
+                display: 'flex', alignItems: 'center', gap: 10,
+              }}>
+                <span style={{ fontSize: 18 }}>{keyStatus === 'set' ? '🔑' : '⚠️'}</span>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: keyStatus === 'set' ? COLORS.accent : COLORS.amber }}>
+                    {keyStatus === 'set' ? 'API key stored (safeStorage)' : keyStatus === 'none' ? 'No key in safeStorage' : 'Checking…'}
+                  </div>
+                  <div style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2 }}>
+                    {keyStatus === 'set'
+                      ? 'Key is encrypted in your OS keychain. .env fallback still works.'
+                      : 'App will fall back to OPENROUTER_API_KEY in .env if present.'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Set new key */}
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: COLORS.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
+                  Set / replace key
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={e => setApiKey(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleSaveKey()}
+                    placeholder="sk-or-v1-…"
+                    style={{
+                      flex: 1, padding: '9px 12px', borderRadius: 10, outline: 'none',
+                      background: COLORS.surfaceHover, border: `1px solid ${COLORS.border}`,
+                      color: COLORS.textPrimary, fontSize: 13, fontFamily: FONT.mono,
+                    }}
+                  />
+                  <button
+                    onClick={handleSaveKey}
+                    disabled={savingKey || !apiKey.trim()}
+                    style={{
+                      padding: '9px 16px', borderRadius: 10, cursor: 'pointer',
+                      background: COLORS.accentDim, border: `1px solid ${COLORS.accent}`,
+                      color: COLORS.accent, fontSize: 13, fontWeight: 600,
+                      opacity: (savingKey || !apiKey.trim()) ? 0.5 : 1,
+                      fontFamily: FONT.sans, whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {savingKey ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Clear */}
+              {keyStatus === 'set' && (
+                <AdminBtn
+                  label="Clear stored key (revert to .env fallback)"
+                  color={COLORS.red}
+                  onClick={handleClearKey}
+                />
+              )}
+
+              <div style={{ fontSize: 11, color: COLORS.textMuted, lineHeight: 1.7, borderTop: `1px solid ${COLORS.border}`, paddingTop: 12 }}>
+                Key is encrypted via Electron safeStorage (OS keychain). If no stored key, the app reads{' '}
+                <span style={{ fontFamily: FONT.mono, color: COLORS.textSecondary }}>OPENROUTER_API_KEY</span>{' '}
+                from <span style={{ fontFamily: FONT.mono, color: COLORS.textSecondary }}>.env</span> at startup.
               </div>
             </div>
           )}

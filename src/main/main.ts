@@ -1,5 +1,17 @@
-import { app, BrowserWindow, globalShortcut } from 'electron';
+// Load .env before any other imports so process.env is populated for getApiKey fallback.
+// The try/catch is a no-op in packaged builds where .env doesn't exist.
+import * as fs from 'fs';
 import * as path from 'path';
+try {
+  const envPath = path.resolve(__dirname, '../../.env');
+  const lines = fs.readFileSync(envPath, 'utf-8').split(/\r?\n/);
+  for (const line of lines) {
+    const m = line.match(/^([^#=\s][^=]*?)\s*=\s*(.*)$/);
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].trim();
+  }
+} catch { /* .env absent — packaged build or intentionally not present */ }
+
+import { app, BrowserWindow, globalShortcut } from 'electron';
 import { registerIpcHandlers } from './ipcHandlers';
 
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;

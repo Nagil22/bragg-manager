@@ -5,18 +5,18 @@ const THIRTY_DAY_MS = 30  * 24 * 60 * 60 * 1000;
 const LARGE_FILE_THRESHOLD = 500 * 1024 * 1024;
 
 // Max files stored in a single rec's files array.
-// sizeBytes always reflects the TRUE total; this only caps what's sent through IPC / rendered.
 const MAX_REC_FILES = 200;
 
-// Max duplicate groups surfaced in the single consolidated dup rec.
+// Max duplicate groups surfaced in the consolidated dup rec.
 const MAX_DUP_GROUPS = 50;
+
+/** True if a file has no known risk and can safely be recommended for deletion. */
+const isSafe = (f: FileMeta) => !f.risk;
 
 export function getRuleRecommendations(files: FileMeta[]): Recommendation[] {
   const recs: Recommendation[] = [];
 
   // ── Duplicates ──────────────────────────────────────────────────────────────
-  // Group by size+name. Previously one rec per group (→ 50k+ recs for large scans).
-  // Now: one consolidated rec with the top MAX_DUP_GROUPS groups by wasted bytes.
   const sizeNameMap = new Map<string, FileMeta[]>();
   for (const file of files) {
     const key = `${file.size}-${file.name}`;
@@ -24,28 +24,34 @@ export function getRuleRecommendations(files: FileMeta[]): Recommendation[] {
     sizeNameMap.get(key)!.push(file);
   }
 
-  // Collect all dup groups (groups with >1 file)
-  const dupGroups: FileMeta[][] = [];
+  const allDupGroups:  FileMeta[][] = [];
+  const safeDupGroups: FileMeta[][] = [];
   let dupTotalBytes = 0;
+
   for (const group of sizeNameMap.values()) {
-    if (group.length > 1) {
-      dupGroups.push(group);
-      dupTotalBytes += group[0].size * (group.length - 1);
-    }
+    if (group.length < 2) continue;
+    allDupGroups.push(group);
+    dupTotalBytes += group[0].size * (group.length - 1);
+    // A safe deletable group must have ≥2 safe copies (keep one, delete the rest)
+    const safeInGroup = group.filter(isSafe);
+    if (safeInGroup.length >= 2) safeDupGroups.push(safeInGroup);
   }
 
-  if (dupGroups.length > 0) {
-    // Sort groups by wasted bytes descending, keep top MAX_DUP_GROUPS
-    dupGroups.sort((a, b) => (b[0].size * (b.length - 1)) - (a[0].size * (a.length - 1)));
-    const topGroups = dupGroups.slice(0, MAX_DUP_GROUPS);
-    // Flatten: keep all-but-one copy from each group (the extras to delete)
-    const dupFiles = topGroups.flatMap(g => g.slice(1));
+  if (allDupGroups.length > 0) {
+    const protectedGroupCount = allDupGroups.length - safeDupGroups.length;
+    safeDupGroups.sort((a, b) => (b[0].size * (b.length - 1)) - (a[0].size * (a.length - 1)));
+    const topGroups = safeDupGroups.slice(0, MAX_DUP_GROUPS);
+    const dupFiles  = topGroups.flatMap(g => g.slice(1)); // keep one, list the rest
+
+    const protectedNote = protectedGroupCount > 0
+      ? ` · ${protectedGroupCount.toLocaleString()} protected groups excluded`
+      : '';
 
     recs.push({
       id: 'dup-all',
       type: 'delete',
       title: 'Duplicate Files',
-      description: `${dupGroups.length.toLocaleString()} duplicate group${dupGroups.length !== 1 ? 's' : ''} · showing top ${topGroups.length} by size`,
+      description: `${allDupGroups.length.toLocaleString()} duplicate groups · showing top ${topGroups.length} safe by size${protectedNote}`,
       action: 'Delete Duplicates',
       size: formatBytes(dupTotalBytes),
       sizeBytes: dupTotalBytes,
@@ -57,67 +63,72 @@ export function getRuleRecommendations(files: FileMeta[]): Recommendation[] {
   }
 
   // ── Old files (by last access time) ────────────────────────────────────────
-  const oldFiles = files.filter(f => Date.now() - f.atime > ONE_YEAR_MS);
-  if (oldFiles.length) {
-    const oldByType = groupBy(oldFiles, 'type');
+  const oldFiles     = files.filter(f => Date.now() - f.atime > ONE_YEAR_MS);
+  const safeOldFiles = oldFiles.filter(isSafe);
+  if (safeOldFiles.length) {
+    const excludedOld = oldFiles.length - safeOldFiles.length;
+    const oldByType   = groupBy(safeOldFiles, 'type');
     for (const type in oldByType) {
-      const group    = oldByType[type as FileMeta['type']];
-      const totalSz  = sumSize(group);
-      // Cap files sent through IPC; sizeBytes reflects true total
-      const topFiles = topBySize(group, MAX_REC_FILES);
+      const group   = oldByType[type as FileMeta['type']];
+      const totalSz = sumSize(group);
+      const note    = excludedOld > 0 ? ` (${excludedOld.toLocaleString()} protected excluded)` : '';
       recs.push({
         id: `old-${type}`,
         type: 'move',
         title: `Old ${capitalize(type)} Files`,
-        description: `${group.length.toLocaleString()} files not opened in over a year`,
+        description: `${group.length.toLocaleString()} files not opened in over a year${note}`,
         action: 'Move to External',
         size: formatBytes(totalSz),
         sizeBytes: totalSz,
         priority: 'medium',
         icon: getIcon(type),
         source: 'rule',
-        files: topFiles,
+        files: topBySize(group, MAX_REC_FILES),
       });
     }
   }
 
   // ── Large files ─────────────────────────────────────────────────────────────
-  const largeFiles = files.filter(f => f.size > LARGE_FILE_THRESHOLD);
-  if (largeFiles.length) {
-    const totalSz  = sumSize(largeFiles);
-    const topFiles = topBySize(largeFiles, MAX_REC_FILES);
+  const largeFiles     = files.filter(f => f.size > LARGE_FILE_THRESHOLD);
+  const safeLargeFiles = largeFiles.filter(isSafe);
+  if (safeLargeFiles.length) {
+    const excludedLarge = largeFiles.length - safeLargeFiles.length;
+    const totalSz       = sumSize(safeLargeFiles);
+    const note          = excludedLarge > 0 ? ` (${excludedLarge.toLocaleString()} protected excluded)` : '';
     recs.push({
       id: 'large-files',
       type: 'move',
       title: 'Large Files',
-      description: `${largeFiles.length.toLocaleString()} files larger than 500 MB`,
+      description: `${safeLargeFiles.length.toLocaleString()} files larger than 500 MB${note}`,
       action: 'Move to External',
       size: formatBytes(totalSz),
       sizeBytes: totalSz,
       priority: 'high',
       icon: '📦',
       source: 'rule',
-      files: topFiles,
+      files: topBySize(safeLargeFiles, MAX_REC_FILES),
     });
   }
 
   // ── Junk / temp ─────────────────────────────────────────────────────────────
-  const junkFiles = files.filter(f => f.type === 'temp' && Date.now() - f.mtime > THIRTY_DAY_MS);
-  if (junkFiles.length) {
-    const totalSz  = sumSize(junkFiles);
-    const topFiles = topBySize(junkFiles, MAX_REC_FILES);
+  const junkFiles     = files.filter(f => f.type === 'temp' && Date.now() - f.mtime > THIRTY_DAY_MS);
+  const safeJunkFiles = junkFiles.filter(isSafe);
+  if (safeJunkFiles.length) {
+    const excludedJunk = junkFiles.length - safeJunkFiles.length;
+    const totalSz      = sumSize(safeJunkFiles);
+    const note         = excludedJunk > 0 ? ` (${excludedJunk.toLocaleString()} protected excluded)` : '';
     recs.push({
       id: 'junk-files',
       type: 'delete',
       title: 'Cache & Temp Files',
-      description: `${junkFiles.length.toLocaleString()} temporary or log files untouched for 30+ days`,
+      description: `${safeJunkFiles.length.toLocaleString()} temporary or log files untouched for 30+ days${note}`,
       action: 'Delete Now',
       size: formatBytes(totalSz),
       sizeBytes: totalSz,
       priority: 'low',
       icon: '🧹',
       source: 'rule',
-      files: topFiles,
+      files: topBySize(safeJunkFiles, MAX_REC_FILES),
     });
   }
 

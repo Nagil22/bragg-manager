@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { FileMeta, Recommendation, StorageAction } from '../shared/types';
+import { FileMeta, Recommendation, StorageAction, ChatMessage, ScanContext } from '../shared/types';
 
 contextBridge.exposeInMainWorld('storeSmartAPI', {
   // Scan
@@ -72,6 +72,14 @@ contextBridge.exposeInMainWorld('storeSmartAPI', {
   setOnboarded: (): Promise<void> =>
     ipcRenderer.invoke('set-onboarded'),
 
+  // OS-level open-file inspection
+  checkFilesInUse: (filePaths: string[]): Promise<string[]> =>
+    ipcRenderer.invoke('check-files-in-use', filePaths),
+
+  // AI Chat
+  chatWithAI: (messages: ChatMessage[], ctx: ScanContext): Promise<string> =>
+    ipcRenderer.invoke('chat-with-ai', messages, ctx),
+
   // Shell
   openExternal: (url: string): Promise<void> =>
     ipcRenderer.invoke('open-external', url),
@@ -85,6 +93,10 @@ contextBridge.exposeInMainWorld('storeSmartAPI', {
     ipcRenderer.invoke('get-license-state'),
   activateLicense: (key: string): Promise<{ success: boolean; message: string }> =>
     ipcRenderer.invoke('activate-license', key),
+  incrementAiChat: (): Promise<void> =>
+    ipcRenderer.invoke('increment-ai-chat'),
+  incrementAction: (): Promise<void> =>
+    ipcRenderer.invoke('increment-action'),
 
   // Admin
   adminVerifyPassword: (pwd: string): Promise<boolean> => ipcRenderer.invoke('admin-verify-password', pwd),

@@ -2,7 +2,7 @@ import { Recommendation } from '../../shared/types';
 import { getApiKey } from '../config';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const MODEL = 'anthropic/claude-haiku-3';
+const MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 
 interface AISuggestion {
   id: string;

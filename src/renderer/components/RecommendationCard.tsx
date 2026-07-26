@@ -1,15 +1,24 @@
 import React, { useState } from 'react';
-import { Recommendation, StorageAction } from '../../shared/types';
+import { Recommendation, StorageAction, FileRisk } from '../../shared/types';
 import ConfirmModal from './ConfirmModal';
 import FileThumbnail from './FileThumbnail';
 import { COLORS, FONT, formatFileSize } from './constants';
 import Icon from './Icon';
+
+const RISK_BADGE: Record<FileRisk, { label: string; color: string; bg: string }> = {
+  'app-bundle':  { label: 'App Bundle',  color: COLORS.amber,     bg: COLORS.amberDim },
+  'system':      { label: 'System',      color: COLORS.textMuted, bg: COLORS.surfaceHover },
+  'build-cache': { label: 'Build Cache', color: COLORS.blue,      bg: COLORS.blueDim },
+  'in-use':      { label: 'In Use',      color: COLORS.red,       bg: COLORS.redDim },
+};
 
 interface Props {
   rec:             Recommendation;
   viewMode:        'list' | 'grid';
   onSkip:          (id: string) => void;
   onActionSuccess: (rec: Recommendation) => void;
+  actionsLeft:     number;
+  onShowPaywall:   () => void;
 }
 
 const MAX_GRID_FILES = 20; // cap thumbnails per card
@@ -20,7 +29,7 @@ const PRIORITY_STYLE = {
   low:    { bg: COLORS.accentDim, border: COLORS.accent, text: COLORS.accent, badge: 'Low' },
 };
 
-export default function RecommendationCard({ rec, viewMode, onSkip, onActionSuccess }: Props) {
+export default function RecommendationCard({ rec, viewMode, onSkip, onActionSuccess, actionsLeft, onShowPaywall }: Props) {
   const [loading,       setLoading]       = useState(false);
   const [error,         setError]         = useState<string | null>(null);
   const [showConfirm,   setShowConfirm]   = useState(false);
@@ -45,6 +54,7 @@ export default function RecommendationCard({ rec, viewMode, onSkip, onActionSucc
   };
 
   const handleActionClick = () => {
+    if (actionsLeft <= 0) { onShowPaywall(); return; }
     // Always confirm for delete; also confirm for move if > 5 files
     if (rec.type === 'delete' || (rec.type === 'move' && rec.files.length > 5)) {
       setShowConfirm(true);
@@ -161,24 +171,35 @@ export default function RecommendationCard({ rec, viewMode, onSkip, onActionSucc
             </button>
             {filesExpanded && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {listFiles.map(file => (
-                  <div key={file.id} style={{
-                    display: 'flex', alignItems: 'center', gap: 8,
-                    padding: '4px 8px', borderRadius: 6,
-                    background: COLORS.surfaceHover,
-                    fontSize: 11,
-                  }}>
-                    <span style={{ fontSize: 13 }}>
-                      {{video:'🎬',photo:'🖼️',audio:'🎵',document:'📄',archive:'📦',diskimage:'💿',temp:'🧹',other:'📁'}[file.type] ?? '📁'}
-                    </span>
-                    <span style={{ flex: 1, color: COLORS.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {file.name}
-                    </span>
-                    <span style={{ color: COLORS.textMuted, fontFamily: FONT.mono, flexShrink: 0 }}>
-                      {formatFileSize(file.size)}
-                    </span>
-                  </div>
-                ))}
+                {listFiles.map(file => {
+                  const riskStyle = file.risk ? RISK_BADGE[file.risk] : null;
+                  return (
+                    <div key={file.id} style={{
+                      display: 'flex', alignItems: 'center', gap: 8,
+                      padding: '4px 8px', borderRadius: 6,
+                      background: COLORS.surfaceHover,
+                      fontSize: 11,
+                    }}>
+                      <span style={{ fontSize: 13 }}>
+                        {{video:'🎬',photo:'🖼️',audio:'🎵',document:'📄',archive:'📦',diskimage:'💿',temp:'🧹',other:'📁'}[file.type] ?? '📁'}
+                      </span>
+                      <span style={{ flex: 1, color: COLORS.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {file.name}
+                      </span>
+                      {riskStyle && (
+                        <span style={{
+                          fontSize: 9, padding: '1px 5px', borderRadius: 10, flexShrink: 0,
+                          background: riskStyle.bg, color: riskStyle.color, fontWeight: 700,
+                        }}>
+                          {riskStyle.label}
+                        </span>
+                      )}
+                      <span style={{ color: COLORS.textMuted, fontFamily: FONT.mono, flexShrink: 0 }}>
+                        {formatFileSize(file.size)}
+                      </span>
+                    </div>
+                  );
+                })}
                 {!filesExpanded && listMore > 0 && (
                   <div style={{ fontSize: 11, color: COLORS.textMuted, padding: '2px 8px' }}>
                     +{listMore} more…

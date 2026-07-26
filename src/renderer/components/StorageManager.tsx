@@ -17,10 +17,12 @@ import OnboardingModal from './OnboardingModal';
 import AdminPanel from './AdminPanel';
 import RecsTab from './tabs/RecsTab';
 import FileBrowserTab from './tabs/FileBrowserTab';
+import ChatTab from './tabs/ChatTab';
 
-type NavItem = 'dashboard' | 'recommendations' | 'files' | 'drive';
-const FREE_SCAN_LIMIT = 4;
-const SCAN_COOLDOWN_MS = 3 * 60 * 60 * 1000;
+type NavItem = 'dashboard' | 'recommendations' | 'files' | 'drive' | 'chat';
+const FREE_SCAN_LIMIT   = 4;
+const FREE_ACTION_LIMIT = 2;
+const SCAN_COOLDOWN_MS  = 3 * 60 * 60 * 1000;
 
 // Files eligible for drive archiving: media > 50 MB
 function getDriveFileCandidates(files: FileMeta[]): FileMeta[] {
@@ -113,7 +115,7 @@ const CooldownBadge = memo(function CooldownBadge({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function StorageManager() {
-  const { files, displayedRecs, isScanning, scanProgress, scan, enhanceWithAI, removeFiles, skipRec, cacheLoaded } = useStorage();
+  const { files, displayedRecs, isScanning, scanProgress, scan, enhanceWithAI, removeFiles, skipRec, cacheLoaded, scanContext } = useStorage();
   const hasData = files.length > 0;
 
   const [nav,           setNav]           = useState<NavItem>('dashboard');
@@ -124,6 +126,7 @@ export default function StorageManager() {
   const [showSettings,  setShowSettings]  = useState(false);
   const [license,       setLicense]       = useState<LicenseState>({
     scanCount: 0, isPro: false, trialExpired: false, scanCooldownActive: false,
+    aiChatCount: 0, actionCount: 0,
   });
   const [showPaywall,   setShowPaywall]   = useState(false);
   const [drive,         setDrive]         = useState<DriveInfo | null>(null);
@@ -204,6 +207,7 @@ export default function StorageManager() {
   const driveCandidateBytes = useMemo(() => driveCandidates.reduce((s, f) => s + f.size, 0), [driveCandidates]);
 
   const trialScansLeft = Math.max(0, FREE_SCAN_LIMIT - license.scanCount);
+  const actionsLeft    = license.isPro ? Infinity : Math.max(0, FREE_ACTION_LIMIT - (license.actionCount ?? 0));
 
   // ── Scan flow ────────────────────────────────────────────────────────────
 
@@ -231,10 +235,13 @@ export default function StorageManager() {
   const handleCancelScan = useCallback(() => window.storeSmartAPI.cancelScan(), []);
 
   const handleActionSuccess = useCallback(async (rec: Recommendation) => {
-    if (!license.isPro) { setShowPaywall(true); return; }
     setFreedBytes(prev => prev + rec.sizeBytes);
     await removeFiles(new Set(rec.files.map((f: FileMeta) => f.id)));
-  }, [license.isPro, removeFiles]);
+    if (!license.isPro) {
+      window.storeSmartAPI.incrementAction().catch(() => {});
+      refreshLicense();
+    }
+  }, [license.isPro, removeFiles, refreshLicense]);
 
   const handleDriveDone = useCallback((moved: number) => {
     setShowDriveModal(false);
@@ -309,6 +316,8 @@ export default function StorageManager() {
             onClick={() => setNav('files')} />
           <NavButton label="External Drive"  icon={<Icon name="drive"   size={15}/>} active={nav==='drive'}
             onClick={() => setNav('drive')} />
+          <NavButton label="Ask AI"          icon={<span style={{fontSize:13}}>🤖</span>} active={nav==='chat'}
+            onClick={() => setNav('chat')} />
         </>
       )}
 
@@ -319,10 +328,21 @@ export default function StorageManager() {
         <div style={{ margin: '4px 2px 8px', padding: '11px 12px', borderRadius: 10, background: COLORS.surfaceHover, border: `1px solid ${COLORS.border}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
             <span style={{ fontSize: 11, fontWeight: 600, color: COLORS.amber }}>Free trial</span>
-            <span style={{ fontSize: 10, color: COLORS.textMuted }}>{trialScansLeft} left</span>
+            <span style={{ fontSize: 10, color: COLORS.textMuted }}>{trialScansLeft} scan{trialScansLeft !== 1 ? 's' : ''} left</span>
           </div>
           <div style={{ height: 3, borderRadius: 3, background: COLORS.surfaceActive, overflow: 'hidden', marginBottom: 9 }}>
             <div style={{ height: '100%', borderRadius: 3, background: COLORS.amber, width: `${(license.scanCount / FREE_SCAN_LIMIT) * 100}%`, transition: 'width 0.5s' }} />
+          </div>
+          {/* Usage rows */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 9 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: COLORS.textMuted }}>
+              <span>Actions</span>
+              <span style={{ color: actionsLeft === 0 ? COLORS.red : COLORS.textMuted }}>{actionsLeft}/{FREE_ACTION_LIMIT}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: COLORS.textMuted }}>
+              <span>AI Ask</span>
+              <span style={{ color: COLORS.purple }}>Pro only</span>
+            </div>
           </div>
           <button onClick={() => setShowPaywall(true)} style={{
             width: '100%', padding: '6px', borderRadius: 7, cursor: 'pointer',
@@ -580,6 +600,8 @@ export default function StorageManager() {
               aiEnabled={useAI}
               onSkip={skipRec}
               onActionSuccess={handleActionSuccess}
+              actionsLeft={actionsLeft}
+              onShowPaywall={() => setShowPaywall(true)}
             />
           </ErrorBoundary>
         </div>
@@ -592,6 +614,33 @@ export default function StorageManager() {
           <h1 style={{ fontSize: 19, fontWeight: 700, color: COLORS.textPrimary, letterSpacing: '-0.02em', marginBottom: 20, flexShrink: 0 }}>File Browser</h1>
           <ErrorBoundary label="File browser failed to load">
             <FileBrowserTab files={files} />
+          </ErrorBoundary>
+        </div>
+      )}
+
+      {/* ASK AI — always mounted so chat history persists across tab switches.
+           Shown pre-scan too so the nav item is always reachable. */}
+      {!isScanning && nav === 'chat' && !hasData && (
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', padding: '24px 28px' }}>
+          <h1 style={{ fontSize: 19, fontWeight: 700, color: COLORS.textPrimary, letterSpacing: '-0.02em', marginBottom: 20 }}>Ask AI</h1>
+          <ChatTab
+            scanContext={null}
+            license={license}
+            onShowPaywall={() => setShowPaywall(true)}
+            onAfterChat={refreshLicense}
+          />
+        </div>
+      )}
+      {!isScanning && hasData && (
+        <div style={{ display: nav === 'chat' ? 'flex' : 'none', flexDirection: 'column', height: '100%', padding: '24px 28px' }}>
+          <h1 style={{ fontSize: 19, fontWeight: 700, color: COLORS.textPrimary, letterSpacing: '-0.02em', marginBottom: 20, flexShrink: 0 }}>Ask AI</h1>
+          <ErrorBoundary label="AI chat failed to load">
+            <ChatTab
+              scanContext={scanContext}
+              license={license}
+              onShowPaywall={() => setShowPaywall(true)}
+              onAfterChat={refreshLicense}
+            />
           </ErrorBoundary>
         </div>
       )}

@@ -1,7 +1,34 @@
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import { v4 as uuidv4 } from 'uuid';
-import { FileMeta, FileType } from '../../shared/types';
+import { FileMeta, FileType, FileRisk } from '../../shared/types';
+
+/**
+ * Classify a file path for deletion safety without any I/O.
+ * Returns undefined if the file appears safe to delete.
+ */
+function classifyRisk(filePath: string): FileRisk | undefined {
+  // macOS app bundle contents — deleting breaks the app
+  if (/\.app\/Contents\//i.test(filePath)) return 'app-bundle';
+
+  // Core OS paths
+  if (/^\/System\/|^\/usr\/|^\/bin\/|^\/sbin\/|^\/private\/var\/|^\/private\/etc\//.test(filePath))
+    return 'system';
+
+  // macOS library system subdirs (frameworks, extensions, preference panes)
+  if (/\/Library\/(Frameworks|Extensions|PreferencePanes|CoreServices|LaunchDaemons|LaunchAgents)\//.test(filePath))
+    return 'system';
+
+  // Build caches & package managers — safe to delete but should not be auto-recommended
+  if (/\/\.cargo\/|\/node_modules\/|\/\.npm\/|\/DerivedData\/|\/\.gradle\/|\/\.cocoapods\/|\/build\/intermediates\//.test(filePath))
+    return 'build-cache';
+
+  // Rust project build output — target/debug or target/release contain .rlib/.rmeta/.d etc.
+  if (/\/target\/(debug|release|x86_64|aarch64|thumbv|wasm)[^/]*\//.test(filePath))
+    return 'build-cache';
+
+  return undefined;
+}
 
 export class ScanCancelledError extends Error {
   constructor() { super('Scan cancelled'); this.name = 'ScanCancelledError'; }
@@ -63,6 +90,7 @@ export async function scanDirectory(
             birthtime: stat.birthtimeMs,
             extension: ext,
             type: categorizeFile(ext),
+            risk: classifyRisk(fullPath),
           });
         } catch { /* skip inaccessible files */ }
       }

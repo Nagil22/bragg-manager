@@ -1,4 +1,4 @@
-import { FileMeta, Recommendation, StorageAction, DriveInfo } from '../../shared/types';
+import { FileMeta, Recommendation, StorageAction, DriveInfo, ChatMessage, ScanContext } from '../../shared/types';
 
 export interface LicenseState {
   scanCount:          number;
@@ -6,8 +6,10 @@ export interface LicenseState {
   licenseKey?:        string;
   trialExpired:       boolean;
   scanCooldownActive: boolean;
-  nextScanAllowedAt?: number; // epoch ms
-  resetsAt?:          number; // epoch ms
+  nextScanAllowedAt?: number;
+  resetsAt?:          number;
+  aiChatCount:        number;
+  actionCount:        number;
 }
 
 declare global {
@@ -59,6 +61,12 @@ declare global {
       onAIDriveProgress:  (handler: (event: any, done: number, total: number, currentFile: string) => void) => void;
       offAIDriveProgress: (handler: (event: any, done: number, total: number, currentFile: string) => void) => void;
 
+      // OS-level inspection
+      checkFilesInUse: (filePaths: string[]) => Promise<string[]>;
+
+      // AI Chat
+      chatWithAI: (messages: ChatMessage[], ctx: ScanContext) => Promise<string>;
+
       // Onboarding
       getOnboarded: () => Promise<boolean>;
       setOnboarded: () => Promise<void>;
@@ -72,6 +80,8 @@ declare global {
       // License
       getLicenseState: () => Promise<LicenseState>;
       activateLicense: (key: string) => Promise<{ success: boolean; message: string }>;
+      incrementAiChat: () => Promise<void>;
+      incrementAction: () => Promise<void>;
 
       // Admin
       adminVerifyPassword: (pwd: string) => Promise<boolean>;

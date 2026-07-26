@@ -2,14 +2,16 @@ import { ipcMain, dialog, nativeImage, app, shell, IpcMainInvokeEvent } from 'el
 import * as os from 'os';
 import * as path from 'path';
 import * as fse from 'fs-extra';
+import { spawn } from 'child_process';
 import { scanDirectory, ScanCancelledError } from './scanner/fileScanner';
 import { getRuleRecommendations }             from './engine/ruleEngine';
 import { enhanceWithAI }                      from './engine/aiEnhancer';
+import { chatWithAI }                         from './engine/chatAI';
 import { detectDrive, executeAction, moveToDrive, moveWithAISuggestions } from './scanner/driveActions';
 import { getApiKey, setApiKey, clearApiKey }  from './config';
-import { getLicenseState, activateLicense, incrementScanCount, resetScanCount, setProMode } from './license';
+import { getLicenseState, activateLicense, incrementScanCount, resetScanCount, setProMode, incrementAiChatCount, incrementActionCount } from './license';
 import { ADMIN_PASSWORD } from './adminSecret';
-import { FileMeta, Recommendation, StorageAction } from '../shared/types';
+import { FileMeta, Recommendation, StorageAction, ChatMessage, ScanContext } from '../shared/types';
 
 let currentScanController: AbortController | null = null;
 
@@ -173,6 +175,53 @@ export function registerIpcHandlers(): void {
     await fse.outputJson(p, { done: true, appVersion: app.getVersion() });
   });
 
+  // ── OS-level open-file check (lsof) ──────────────────────────────────────
+  // Streams lsof output and returns only paths from the provided list that are
+  // currently held open by a running process. Windows returns empty (no lsof).
+
+  ipcMain.handle('check-files-in-use', (_e: IpcMainInvokeEvent, filePaths: string[]): Promise<string[]> => {
+    if (process.platform === 'win32' || filePaths.length === 0) return Promise.resolve([]);
+
+    return new Promise(resolve => {
+      const pathSet  = new Set(filePaths);
+      const inUse    = new Set<string>();
+      let   resolved = false;
+      let   buf      = '';
+
+      const done = () => {
+        if (!resolved) { resolved = true; resolve([...inUse]); }
+      };
+
+      const proc = spawn('lsof', ['-F', 'n'], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+
+      proc.stdout.on('data', (chunk: Buffer) => {
+        buf += chunk.toString();
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.startsWith('n/')) {
+            const p = line.slice(1);
+            if (pathSet.has(p)) inUse.add(p);
+          }
+        }
+      });
+
+      proc.on('close', () => {
+        // Flush remaining buffer
+        if (buf.startsWith('n/') && pathSet.has(buf.slice(1))) inUse.add(buf.slice(1));
+        done();
+      });
+
+      proc.on('error', done);
+
+      // Safety timeout — lsof can be slow on large systems
+      const t = setTimeout(() => { try { proc.kill(); } catch {} done(); }, 20_000);
+      proc.on('close', () => clearTimeout(t));
+    });
+  });
+
   // ── Shell ─────────────────────────────────────────────────────────────────
 
   ipcMain.handle('open-external', (_e: IpcMainInvokeEvent, url: string) => {
@@ -200,10 +249,22 @@ export function registerIpcHandlers(): void {
     }
   });
 
+  // ── AI Chat ───────────────────────────────────────────────────────────────
+
+  ipcMain.handle('chat-with-ai', async (
+    _e: IpcMainInvokeEvent,
+    messages: ChatMessage[],
+    ctx: ScanContext
+  ): Promise<string> => {
+    return chatWithAI(messages, ctx);
+  });
+
   // ── License ───────────────────────────────────────────────────────────────
 
-  ipcMain.handle('get-license-state', () => getLicenseState());
-  ipcMain.handle('activate-license',  async (_e: IpcMainInvokeEvent, key: string) => activateLicense(key));
+  ipcMain.handle('get-license-state',      () => getLicenseState());
+  ipcMain.handle('activate-license',       async (_e: IpcMainInvokeEvent, key: string) => activateLicense(key));
+  ipcMain.handle('increment-ai-chat',      () => incrementAiChatCount());
+  ipcMain.handle('increment-action',       () => incrementActionCount());
 
   // ── Admin (developer-only) ────────────────────────────────────────────────
   ipcMain.handle('admin-verify-password', (_e: IpcMainInvokeEvent, pwd: string): boolean => {

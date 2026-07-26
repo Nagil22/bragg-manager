@@ -15,6 +15,9 @@ const RESET_INTERVAL_MS       = 21 * 24 * 60 * 60 * 1000; // 3 weeks trial reset
 const GUMROAD_PRODUCT = 'braggmanager';
 const GUMROAD_VERIFY  = 'https://api.gumroad.com/v2/licenses/verify';
 
+export const FREE_AI_CHAT_LIMIT = 3;
+export const FREE_ACTION_LIMIT  = 2;
+
 export interface LicenseState {
   scanCount:          number;
   isPro:              boolean;
@@ -22,8 +25,10 @@ export interface LicenseState {
   activatedAt?:       number;
   trialExpired:       boolean;
   scanCooldownActive: boolean;
-  nextScanAllowedAt?: number; // epoch ms — when next scan is allowed
-  resetsAt?:          number; // epoch ms — when trial count resets
+  nextScanAllowedAt?: number;
+  resetsAt?:          number;
+  aiChatCount:        number;
+  actionCount:        number;
 }
 
 interface PersistedState {
@@ -33,6 +38,8 @@ interface PersistedState {
   activatedAt?: number;
   lastScanAt?:  number;
   lastResetAt?: number;
+  aiChatCount?: number;
+  actionCount?: number;
 }
 
 function licensePath(): string {
@@ -43,16 +50,18 @@ function readRaw(): PersistedState {
   try {
     const raw = fs.readJsonSync(licensePath());
     return {
-      scanCount:   raw.scanCount   ?? 0,
-      isPro:       raw.isPro       ?? false,
-      licenseKey:  raw.licenseKey,
-      activatedAt: raw.activatedAt,
-      lastScanAt:  raw.lastScanAt,
-      lastResetAt: raw.lastResetAt ?? Date.now(),
+      scanCount:    raw.scanCount    ?? 0,
+      isPro:        raw.isPro        ?? false,
+      licenseKey:   raw.licenseKey,
+      activatedAt:  raw.activatedAt,
+      lastScanAt:   raw.lastScanAt,
+      lastResetAt:  raw.lastResetAt ?? Date.now(),
+      aiChatCount:  raw.aiChatCount  ?? 0,
+      actionCount:  raw.actionCount  ?? 0,
     };
   } catch {
     const now = Date.now();
-    const initial: PersistedState = { scanCount: 0, isPro: false, lastResetAt: now };
+    const initial: PersistedState = { scanCount: 0, isPro: false, lastResetAt: now, aiChatCount: 0, actionCount: 0 };
     fs.outputJsonSync(licensePath(), initial, { spaces: 2 });
     return initial;
   }
@@ -92,6 +101,8 @@ export function getLicenseState(): LicenseState {
     scanCooldownActive,
     nextScanAllowedAt,
     resetsAt,
+    aiChatCount:        s.isPro ? 0 : (s.aiChatCount ?? 0),
+    actionCount:        s.isPro ? 0 : (s.actionCount  ?? 0),
   };
 }
 
@@ -103,7 +114,19 @@ export async function incrementScanCount(): Promise<void> {
 
 export function resetScanCount(): void {
   const s = readRaw();
-  writeState({ ...s, scanCount: 0, lastScanAt: undefined });
+  writeState({ ...s, scanCount: 0, lastScanAt: undefined, aiChatCount: 0, actionCount: 0 });
+}
+
+export function incrementAiChatCount(): void {
+  const s = readRaw();
+  if (s.isPro) return;
+  writeState({ ...s, aiChatCount: (s.aiChatCount ?? 0) + 1 });
+}
+
+export function incrementActionCount(): void {
+  const s = readRaw();
+  if (s.isPro) return;
+  writeState({ ...s, actionCount: (s.actionCount ?? 0) + 1 });
 }
 
 export function setProMode(isPro: boolean): void {
