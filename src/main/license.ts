@@ -12,8 +12,8 @@ export const FREE_SCAN_LIMIT  = 4;
 export const SCAN_COOLDOWN_MS = 3 * 60 * 60 * 1000;       // 3 hours between scans
 const RESET_INTERVAL_MS       = 21 * 24 * 60 * 60 * 1000; // 3 weeks trial reset
 
-const GUMROAD_PRODUCT = 'braggmanager';
-const GUMROAD_VERIFY  = 'https://api.gumroad.com/v2/licenses/verify';
+// Lemon Squeezy licence activation endpoint — no product ID needed, just the key + instance name
+const LS_ACTIVATE = 'https://api.lemonsqueezy.com/v1/licenses/activate';
 
 export const FREE_AI_CHAT_LIMIT  = 1;
 export const FREE_MOVE_LIMIT     = 3;
@@ -147,22 +147,24 @@ export function setProMode(isPro: boolean): void {
 
 export async function activateLicense(key: string): Promise<{ success: boolean; message: string }> {
   try {
-    const res = await fetch(GUMROAD_VERIFY, {
+    // Lemon Squeezy activate: ties the key to this machine instance
+    const res = await fetch(LS_ACTIVATE, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
-        product_permalink:    GUMROAD_PRODUCT,
-        license_key:          key.trim(),
-        increment_uses_count: 'true',
+        license_key:   key.trim(),
+        instance_name: require('os').hostname(),
       }).toString(),
     });
     const data: any = await res.json();
-    if (!data.success) {
-      return { success: false, message: data.message ?? 'Invalid license key.' };
+    // Lemon Squeezy returns { activated: true } on success or { error: "..." } on failure
+    if (!data.activated) {
+      const msg = data.error ?? 'Invalid licence key.';
+      return { success: false, message: msg };
     }
     const s = readRaw();
     writeState({ ...s, isPro: true, licenseKey: key.trim(), activatedAt: Date.now() });
-    return { success: true, message: 'License activated. Welcome to Pro!' };
+    return { success: true, message: 'Licence activated. Welcome to Pro!' };
   } catch {
     return { success: false, message: 'Could not reach activation server. Check your internet connection.' };
   }
