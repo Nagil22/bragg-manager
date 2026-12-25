@@ -1,8 +1,9 @@
 import { ChatMessage, ScanContext } from '../../shared/types';
 import { getApiKey } from '../config';
+import { STORE_URL } from '../../shared/store';
+import { AI_MODEL } from './aiModel';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const CHAT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 
 function fmt(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
@@ -26,10 +27,10 @@ function buildSystemPrompt(ctx: ScanContext): string {
   }).join('\n');
 
   const { riskCounts: r } = ctx;
-  const totalProtected = r.appBundle + r.system + r.buildCache + r.inUse;
+  const totalProtected = r.appBundle + r.system + r.buildCache + r.inUse + r.other;
 
   return [
-    'You are StoreSmart\'s AI assistant — an expert in macOS file systems and storage hygiene.',
+    'You are Bragg Manager\'s AI assistant — an expert in macOS and Windows file systems and storage hygiene.',
     'Help the user understand their scan results and decide what is safe to delete or move.',
     'Be concise, specific, and honest. When unsure about safety, say so.',
     'Use plain English. Avoid generic advice — refer to the actual files and numbers below.',
@@ -41,7 +42,7 @@ function buildSystemPrompt(ctx: ScanContext): string {
     recsText,
     '',
     `PROTECTED FILES (excluded from recommendations): ${totalProtected.toLocaleString()} total`,
-    `  App bundles: ${r.appBundle} · System: ${r.system} · Build cache: ${r.buildCache} · In-use: ${r.inUse}`,
+    `  App bundles: ${r.appBundle} · System: ${r.system} · Build cache: ${r.buildCache} · In-use: ${r.inUse} · App data, projects, online-only: ${r.other}`,
     '',
     'TOP FILES BY SIZE:',
     topFilesText || '  None',
@@ -57,18 +58,19 @@ export async function chatWithAI(messages: ChatMessage[], ctx: ScanContext): Pro
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://braggmanager.app',
-      'X-Title': 'StoreSmart',
+      'HTTP-Referer': STORE_URL,
+      'X-Title': 'Bragg Manager',
     },
     body: JSON.stringify({
-      model: CHAT_MODEL,
+      model: AI_MODEL,
       messages: [
         { role: 'system', content: buildSystemPrompt(ctx) },
         ...messages,
       ],
       temperature: 0.3,
-      max_tokens: 600,
+      max_tokens: 4000, // reasoning models spend tokens before the answer
     }),
+    signal: AbortSignal.timeout(90_000),
   });
 
   if (!response.ok) {

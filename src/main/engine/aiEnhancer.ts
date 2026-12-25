@@ -1,12 +1,12 @@
 import { Recommendation } from '../../shared/types';
 import { getApiKey } from '../config';
+import { STORE_URL } from '../../shared/store';
+import { AI_MODEL, extractJson } from './aiModel';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 
 interface AISuggestion {
   id: string;
-  action?: string;
   suggestedFolder?: string;
   aiReason?: string;
 }
@@ -18,8 +18,7 @@ interface AIResponse {
 export async function enhanceWithAI(ruleRecs: Recommendation[]): Promise<Recommendation[]> {
   const apiKey = getApiKey() ?? process.env.OPENROUTER_API_KEY;
   if (!apiKey) {
-    console.warn('No API key configured – AI enhancement disabled.');
-    return ruleRecs;
+    throw new Error('NO_API_KEY');
   }
 
   try {
@@ -41,29 +40,29 @@ export async function enhanceWithAI(ruleRecs: Recommendation[]): Promise<Recomme
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://braggmanager.app',
+        'HTTP-Referer': STORE_URL,
         'X-Title': 'Bragg Manager',
       },
       body: JSON.stringify({
-        model: MODEL,
+        model: AI_MODEL,
         messages: [
           {
             role: 'system',
             content: [
               'You are a storage organisation expert. Analyse each recommendation and return a JSON object.',
-              'For "move" actions: suggest a concise human-readable destination folder path on an external drive (e.g. "/Volumes/MyDrive/Old Videos").',
+              'For "move" actions: suggest a concise human-readable destination folder path on an external drive (e.g. "Archive/Old Videos"), relative, no drive name.',
               'For "delete" actions: confirm or suggest a safer alternative.',
               'Add a brief "aiReason" (max 15 words) explaining the suggestion.',
-              'Only change the "action" field if you are highly confident the original is wrong.',
-              'Return ONLY valid JSON matching this schema: { "recommendations": [{ "id": string, "suggestedFolder"?: string, "aiReason"?: string, "action"?: string }] }',
+              'Return ONLY valid JSON matching this schema: { "recommendations": [{ "id": string, "suggestedFolder"?: string, "aiReason"?: string }] }',
             ].join(' '),
           },
           { role: 'user', content: JSON.stringify({ recommendations: payload }) },
         ],
         response_format: { type: 'json_object' },
         temperature: 0.1,
-        max_tokens: 1024,
+        max_tokens: 6000, // reasoning models spend tokens before the answer
       }),
+      signal: AbortSignal.timeout(90_000),
     });
 
     if (!response.ok) {
@@ -75,7 +74,7 @@ export async function enhanceWithAI(ruleRecs: Recommendation[]): Promise<Recomme
     const raw = data?.choices?.[0]?.message?.content;
     if (!raw) throw new Error('Empty response from AI');
 
-    const parsed: AIResponse = JSON.parse(raw);
+    const parsed: AIResponse = extractJson(raw) as AIResponse;
     const suggestions: AISuggestion[] = Array.isArray(parsed?.recommendations)
       ? parsed.recommendations
       : [];
@@ -85,22 +84,19 @@ export async function enhanceWithAI(ruleRecs: Recommendation[]): Promise<Recomme
       if (!aiRec) return rec;
       return {
         ...rec,
-        action: aiRec.action || rec.action,
-        description: aiRec.aiReason
-          ? `${rec.description} — 🤖 ${aiRec.aiReason}`
-          : rec.description,
         suggestedFolder: aiRec.suggestedFolder ?? undefined,
         aiEnhanced: true,
         aiReason: aiRec.aiReason ?? undefined,
       };
     });
   } catch (err) {
-    console.error('AI enhancement failed, falling back to rules:', err);
-    return ruleRecs;
+    console.error('AI enhancement failed:', err);
+    throw err; // the UI keeps the rule-based results and tells the user
   }
 }
 
 function formatBytesAI(bytes: number): string {
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  if (bytes < 1024 ** 3) return (bytes / (1024 ** 2)).toFixed(1) + ' MB';
   return (bytes / (1024 ** 3)).toFixed(2) + ' GB';
 }

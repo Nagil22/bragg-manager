@@ -1,5 +1,6 @@
 import React from 'react';
-import { COLORS } from './constants';
+import { createPortal } from 'react-dom';
+import { COLORS, FONT } from './constants';
 
 interface Props {
   title: string;
@@ -11,11 +12,12 @@ interface Props {
 }
 
 export default function ConfirmModal({ title, message, confirmLabel, danger = false, onConfirm, onCancel }: Props) {
-  return (
-    <div style={{
+  // Rendered on <body>: an animated card would otherwise trap and clip this overlay
+  return createPortal(
+    <div role="dialog" aria-modal="true" style={{
       position: 'fixed', inset: 0, zIndex: 1000,
       background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FONT.sans,
     }}>
       <div style={{
         background: COLORS.surface, border: `1px solid ${COLORS.border}`,
@@ -50,6 +52,7 @@ export default function ConfirmModal({ title, message, confirmLabel, danger = fa
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
-import { Recommendation, StorageAction, FileRisk } from '../../shared/types';
+import { ActionResult, Recommendation, StorageAction, FileRisk } from '../../shared/types';
 import ConfirmModal from './ConfirmModal';
 import FileThumbnail from './FileThumbnail';
-import { COLORS, FONT, formatFileSize } from './constants';
+import { COLORS, FONT, formatFileSize, TRASH } from './constants';
 import Icon from './Icon';
 
 const RISK_BADGE: Record<FileRisk, { label: string; color: string; bg: string }> = {
   'app-bundle':  { label: 'App Bundle',  color: COLORS.amber,     bg: COLORS.amberDim },
   'system':      { label: 'System',      color: COLORS.textMuted, bg: COLORS.surfaceHover },
   'build-cache': { label: 'Build Cache', color: COLORS.blue,      bg: COLORS.blueDim },
+  'app-data':    { label: 'App Data',    color: COLORS.amber,     bg: COLORS.amberDim },
+  'project':     { label: 'Project',     color: COLORS.blue,      bg: COLORS.blueDim },
+  'cloud':       { label: 'Online only', color: COLORS.textMuted, bg: COLORS.surfaceHover },
   'in-use':      { label: 'In Use',      color: COLORS.red,       bg: COLORS.redDim },
 };
 
@@ -16,10 +19,12 @@ interface Props {
   rec:             Recommendation;
   viewMode:        'list' | 'grid';
   onSkip:          (id: string) => void;
-  onActionSuccess: (rec: Recommendation) => void;
+  onActionDone:    (rec: Recommendation, result: ActionResult) => void;
   actionsLeft:     number;
   onShowPaywall:   () => void;
 }
+
+const ELLIPSIS: React.CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
 const MAX_GRID_FILES = 20; // cap thumbnails per card
 
@@ -29,7 +34,7 @@ const PRIORITY_STYLE = {
   low:    { bg: COLORS.accentDim, border: COLORS.accent, text: COLORS.accent, badge: 'Low' },
 };
 
-export default function RecommendationCard({ rec, viewMode, onSkip, onActionSuccess, actionsLeft, onShowPaywall }: Props) {
+export default function RecommendationCard({ rec, viewMode, onSkip, onActionDone, actionsLeft, onShowPaywall }: Props) {
   const [loading,       setLoading]       = useState(false);
   const [error,         setError]         = useState<string | null>(null);
   const [showConfirm,   setShowConfirm]   = useState(false);
@@ -42,10 +47,12 @@ export default function RecommendationCard({ rec, viewMode, onSkip, onActionSucc
     setError(null);
     try {
       const action: StorageAction = { type: rec.type as 'move' | 'delete', files: rec.files };
-      const destination = rec.type === 'move' ? rec.suggestedFolder : undefined;
-      const result = await window.storeSmartAPI.executeAction(action, destination);
-      if (!result.success) throw new Error(result.message);
-      onActionSuccess(rec);
+      const result = await window.storeSmartAPI.executeAction(action, rec.suggestedFolder);
+      if (result.cancelled) return;
+      if (result.limitReached) { onShowPaywall(); return; }
+      // Some files may be skipped (changed, missing) while the rest succeed — report both
+      if (result.failed.length > 0) setError(result.message);
+      if (result.doneIds.length > 0) onActionDone(rec, result);
     } catch (e: any) {
       setError(e.message || 'Action failed');
     } finally {
@@ -55,17 +62,17 @@ export default function RecommendationCard({ rec, viewMode, onSkip, onActionSucc
 
   const handleActionClick = () => {
     if (actionsLeft <= 0) { onShowPaywall(); return; }
-    // Always confirm for delete; also confirm for move if > 5 files
-    if (rec.type === 'delete' || (rec.type === 'move' && rec.files.length > 5)) {
+    // Moves are confirmed by choosing a folder in the next dialog
+    if (rec.type === 'delete') {
       setShowConfirm(true);
     } else {
       doAction();
     }
   };
 
-  const confirmMessage = rec.type === 'delete'
-    ? `Permanently delete ${rec.files.length} file${rec.files.length !== 1 ? 's' : ''} (${rec.size})? This cannot be undone.`
-    : `Move ${rec.files.length} file${rec.files.length !== 1 ? 's' : ''} (${rec.size}) to ${rec.suggestedFolder ?? 'destination'}?`;
+  const count = `${rec.files.length} file${rec.files.length !== 1 ? 's' : ''}`;
+  const confirmMessage = `Move ${count} (${rec.size}) to the ${TRASH}? You can restore them from there. `
+    + `The space is freed once you empty the ${TRASH}.`;
 
   const gridFiles  = rec.files.slice(0, MAX_GRID_FILES);
   const moreCount  = rec.files.length - MAX_GRID_FILES;
@@ -76,10 +83,10 @@ export default function RecommendationCard({ rec, viewMode, onSkip, onActionSucc
     <>
       {showConfirm && (
         <ConfirmModal
-          title={rec.type === 'delete' ? 'Confirm Delete' : 'Confirm Move'}
+          title={`Move to ${TRASH}?`}
           message={confirmMessage}
-          confirmLabel={rec.type === 'delete' ? 'Delete' : 'Move Files'}
-          danger={rec.type === 'delete'}
+          confirmLabel={`Move to ${TRASH}`}
+          danger
           onConfirm={() => { setShowConfirm(false); doAction(); }}
           onCancel={() => setShowConfirm(false)}
         />
@@ -124,7 +131,7 @@ export default function RecommendationCard({ rec, viewMode, onSkip, onActionSucc
                 fontFamily: FONT.mono, background: COLORS.surfaceHover,
                 borderRadius: 5, padding: '3px 7px', display: 'inline-block',
               }}>
-                → {rec.suggestedFolder}
+                Suggested folder: {rec.suggestedFolder}
               </div>
             )}
           </div>
@@ -183,9 +190,17 @@ export default function RecommendationCard({ rec, viewMode, onSkip, onActionSucc
                       <span style={{ fontSize: 13 }}>
                         {{video:'🎬',photo:'🖼️',audio:'🎵',document:'📄',archive:'📦',diskimage:'💿',temp:'🧹',other:'📁'}[file.type] ?? '📁'}
                       </span>
-                      <span style={{ flex: 1, color: COLORS.textSecondary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {file.name}
-                      </span>
+                      <button
+                        onClick={() => window.storeSmartAPI.showInFolder(file.path)}
+                        title={`Show in folder: ${file.path}`}
+                        style={{ flex: 1, minWidth: 0, background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontSize: 11, color: COLORS.textPrimary }}
+                      >
+                        <div style={ELLIPSIS}>{file.name}</div>
+                        <div style={{ ...ELLIPSIS, fontSize: 10, color: COLORS.textSecondary }}>{file.path}</div>
+                        {file.duplicateOf && (
+                          <div style={{ ...ELLIPSIS, fontSize: 10, color: COLORS.accent }}>Keeping: {file.duplicateOf.path}</div>
+                        )}
+                      </button>
                       {riskStyle && (
                         <span style={{
                           fontSize: 9, padding: '1px 5px', borderRadius: 10, flexShrink: 0,

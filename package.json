@@ -1,6 +1,6 @@
 {
   "name": "bragg-manager",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "main": "dist-main/main/main.js",
   "scripts": {
     "build:main": "tsc -p tsconfig.main.json",
@@ -8,11 +8,14 @@
     "start:main": "tsc -p tsconfig.main.json && electron .",
     "start:renderer": "webpack serve --mode development",
     "start": "concurrently \"npm run start:renderer\" \"npm run start:main\"",
-    "build": "npm run build:main && npm run build:renderer",
+    "build": "npm run clean && npm run build:main && npm run build:renderer",
     "postinstall": "electron-builder install-app-deps",
-    "dist:mac": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --arm64 --x64 --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --arm64 --x64 --publish never",
     "dist:win": "npm run build && electron-builder --win --x64 --publish never",
-    "dist": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac --win --publish never"
+    "dist": "npm run build && electron-builder --mac --win --publish never",
+    "clean": "node -e \"for (const d of ['dist-main','dist-renderer']) require('fs').rmSync(d,{recursive:true,force:true})\"",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "test": "npm run build:main && node --test tests/*.test.js"
   },
   "build": {
     "appId": "com.braggmanager.app",
@@ -23,42 +26,59 @@
     "files": [
       "dist-main/**/*",
       "dist-renderer/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map"
     ],
     "mac": {
       "category": "public.app-category.utilities",
       "icon": "assets/icon.icns",
-      "target": ["dmg", "pkg"],
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false
-    },
-    "pkg": {
-      "scripts": "build/pkg-scripts",
-      "installLocation": "/Applications",
-      "allowAnywhere": true,
-      "allowCurrentUserHome": false,
-      "isRelocatable": false
+      "target": [
+        "dmg"
+      ],
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "artifactName": "Bragg-Manager-mac-${arch}.${ext}"
     },
     "win": {
       "icon": "assets/icon.ico",
       "target": [
-        { "target": "nsis", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "artifactName": "Bragg-Manager-Setup.${ext}"
     },
     "dmg": {
       "title": "Bragg Manager ${arch}",
       "background": "assets/dmg-background.png",
       "contents": [
-        { "x": 130, "y": 220 },
-        { "x": 410, "y": 220, "type": "link", "path": "/Applications" }
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
       ],
-      "window": { "width": 540, "height": 380 }
-    }
+      "window": {
+        "width": 540,
+        "height": 380
+      }
+    },
+    "afterPack": "build/adhoc-sign.js"
   },
   "productName": "Bragg Manager",
   "keywords": [],
@@ -70,7 +90,6 @@
     "@babel/preset-env": "^7.29.5",
     "@babel/preset-react": "^7.28.5",
     "@electron/rebuild": "^4.0.4",
-    "@types/electron": "^1.4.38",
     "@types/fs-extra": "^11.0.4",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
@@ -87,7 +106,6 @@
     "webpack-dev-server": "^5.2.4"
   },
   "dependencies": {
-    "chokidar": "^5.0.0",
     "fs-extra": "^11.3.5",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",

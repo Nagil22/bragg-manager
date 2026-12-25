@@ -28,7 +28,7 @@ const STEPS = [
   {
     emoji: '🗑️',
     title: 'Delete or move — you decide',
-    body: 'Nothing happens without your approval. Review the files in each recommendation, then choose to delete, move, or skip. You\'re always in control.',
+    body: 'Nothing happens without your approval. Review the files in each recommendation, then choose to move them to the Trash, move them to another folder or drive, or skip. You\'re always in control.',
     cta: 'Good to know →',
   },
   {

@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect, memo } from 'react';
-import { Recommendation } from '../../../shared/types';
+import { ActionResult, Recommendation } from '../../../shared/types';
 import RecommendationCard from '../RecommendationCard';
-import { COLORS, FONT, formatFileSize } from '../constants';
+import { COLORS, FONT, formatFileSize, uniqueBytes } from '../constants';
 import Icon from '../Icon';
 
 interface Props {
@@ -9,7 +9,7 @@ interface Props {
   freedSpace:      number; // GB
   aiEnabled:       boolean;
   onSkip:          (id: string) => void;
-  onActionSuccess: (rec: Recommendation) => void;
+  onActionDone:    (rec: Recommendation, result: ActionResult) => void;
   movesLeft:       number;
   deletesLeft:     number;
   onShowPaywall:   () => void;
@@ -17,12 +17,12 @@ interface Props {
 
 type ViewMode = 'list' | 'grid';
 
-function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionSuccess, movesLeft, deletesLeft, onShowPaywall }: Props) {
+function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionDone, movesLeft, deletesLeft, onShowPaywall }: Props) {
   const [viewMode, setViewMode]       = useState<ViewMode>('list');
   const [showBackToTop, setShowBackToTop] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const totalReclaimable = displayedRecs.reduce((s, r) => s + r.sizeBytes, 0);
+  const totalReclaimable = uniqueBytes(displayedRecs);
   const aiEnhanced       = displayedRecs.some(r => r.aiEnhanced);
 
   useEffect(() => {
@@ -52,8 +52,8 @@ function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionSuccess
             {aiEnhanced
               ? `AI found ${displayedRecs.length} optimization${displayedRecs.length !== 1 ? 's' : ''} — `
               : `${displayedRecs.length} recommendation${displayedRecs.length !== 1 ? 's' : ''} — `}
-            free up <strong>{formatFileSize(totalReclaimable)}</strong>
-            {!aiEnabled && <span style={{ color: COLORS.textMuted, fontWeight: 400 }}> · Enable AI for smarter suggestions</span>}
+            up to <strong>{formatFileSize(totalReclaimable)}</strong> to clean up or move
+            {!aiEnabled && !aiEnhanced && <span style={{ color: COLORS.textMuted, fontWeight: 400 }}> · Enable AI for smarter suggestions</span>}
           </span>
         </div>
 
@@ -107,7 +107,7 @@ function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionSuccess
                 rec={rec}
                 viewMode={viewMode}
                 onSkip={onSkip}
-                onActionSuccess={onActionSuccess}
+                onActionDone={onActionDone}
                 actionsLeft={rec.type === 'delete' ? deletesLeft : movesLeft}
                 onShowPaywall={onShowPaywall}
               />
@@ -121,7 +121,7 @@ function RecsTab({ displayedRecs, freedSpace, aiEnabled, onSkip, onActionSuccess
             borderRadius: 10, padding: '12px 16px', fontSize: 13,
             color: COLORS.accent, fontWeight: 600, textAlign: 'center', flexShrink: 0,
           }}>
-            ✅ {formatFileSize(freedSpace * 1e9)} freed this session
+            ✅ {formatFileSize(freedSpace * 1e9)} cleared this session
           </div>
         )}
       </div>

@@ -1,15 +1,14 @@
 import React, { useState } from 'react';
 import { COLORS, FONT } from './constants';
 import Icon from './Icon';
+import { PRICE, STORE_URL } from '../../shared/store';
 
-const GUMROAD_URL = 'https://nagil.gumroad.com/l/braggmanager';
-const PRICE = '₦18,000 / $13';
 
 interface Props {
   scansUsed: number;
   freeLimit: number;
   onActivated: () => void;
-  onClose?: () => void; // optional — paywall can be hard-blocked
+  onClose: () => void; // always closable: free users keep access to their results
 }
 
 export default function PaywallModal({ scansUsed, freeLimit, onActivated, onClose }: Props) {
@@ -58,21 +57,21 @@ export default function PaywallModal({ scansUsed, freeLimit, onActivated, onClos
               <div style={{ textAlign: 'center', marginBottom: 24 }}>
                 <div style={{ fontSize: 40, marginBottom: 12 }}>🔐</div>
                 <div style={{ fontSize: 20, fontWeight: 700, color: COLORS.textPrimary, letterSpacing: '-0.02em', marginBottom: 8 }}>
-                  Free trial complete
+                  {scansUsed >= freeLimit ? 'Free scans used' : 'Upgrade to Pro'}
                 </div>
                 <div style={{ fontSize: 13, color: COLORS.textSecondary, lineHeight: 1.6 }}>
                   You've used {scansUsed} of {freeLimit} free scans.<br/>
-                  Upgrade to keep cleaning your storage.
+                  Pay once for unlimited cleaning.
                 </div>
               </div>
 
               {/* Feature comparison */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 24 }}>
                 {[
-                  { label: 'Unlimited scans',     pro: true  },
-                  { label: 'Move & delete files',  pro: true  },
-                  { label: 'AI enhancement',       pro: true  },
-                  { label: 'View recommendations', pro: false },
+                  { label: 'Unlimited scans',    pro: true },
+                  { label: 'Unlimited clean-up', pro: true },
+                  { label: 'Drive archiving',    pro: true },
+                  { label: 'Unlimited AI (your own free key)', pro: true },
                 ].map(f => (
                   <div key={f.label} style={{
                     display: 'flex', alignItems: 'center', gap: 8,
@@ -93,7 +92,7 @@ export default function PaywallModal({ scansUsed, freeLimit, onActivated, onClos
 
               {/* CTA */}
               <button
-                onClick={() => window.storeSmartAPI.openExternal(GUMROAD_URL)}
+                onClick={() => window.storeSmartAPI.openExternal(`${STORE_URL}/#pricing`)}
                 style={{
                   width: '100%', padding: '14px', borderRadius: 12, cursor: 'pointer',
                   background: `linear-gradient(135deg, rgba(0,212,184,0.22), rgba(0,212,184,0.1))`,
@@ -120,7 +119,7 @@ export default function PaywallModal({ scansUsed, freeLimit, onActivated, onClos
                 Already have a license key?
               </button>
 
-              {onClose && (
+              {(
                 <div style={{ textAlign: 'center', marginTop: 10 }}>
                   <button onClick={onClose} style={{ background: 'none', border: 'none', color: COLORS.textMuted, fontSize: 12, cursor: 'pointer' }}>
                     Maybe later
@@ -139,14 +138,14 @@ export default function PaywallModal({ scansUsed, freeLimit, onActivated, onClos
               </button>
               <div style={{ fontSize: 16, fontWeight: 700, color: COLORS.textPrimary, marginBottom: 6 }}>Enter license key</div>
               <div style={{ fontSize: 12, color: COLORS.textMuted, marginBottom: 16, lineHeight: 1.6 }}>
-                Check the email you used to purchase Bragg Manager on Gumroad.
+                It was shown after you paid and starts with BRAGG. Lost it? Email nagil@bragglabs.com.ng.
               </div>
               <input
                 type="text"
                 value={keyInput}
                 onChange={e => { setKeyInput(e.target.value); setError(null); }}
                 onKeyDown={e => e.key === 'Enter' && handleActivate()}
-                placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"
+                placeholder="BRAGG-XXXX-XXXX-XXXX-XXXX-XXXX"
                 autoFocus
                 style={{
                   width: '100%', padding: '10px 12px', borderRadius: 10,

@@ -11,10 +11,12 @@ try {
   }
 } catch { /* .env absent — packaged build or intentionally not present */ }
 
-import { app, BrowserWindow, globalShortcut } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { registerIpcHandlers } from './ipcHandlers';
+import { revalidateLicense } from './license';
 
-const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+// BRAGG_PROD_UI=1 runs an unpackaged build against the built UI instead of the dev server
+const isDev = !app.isPackaged && !process.env.BRAGG_PROD_UI;
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -29,10 +31,13 @@ function createWindow() {
     height: 800,
     minWidth: 900,
     minHeight: 600,
+    backgroundColor: '#0C0C0E',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      devTools: !app.isPackaged,
     },
   });
 
@@ -42,18 +47,26 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, '../../dist-renderer/index.html'));
   }
 
-  // DevTools toggle — Cmd+Option+I (mac) / Ctrl+Shift+I (win/linux)
-  // Available in both dev and packaged builds for performance profiling.
-  const devToolsShortcut = process.platform === 'darwin' ? 'CommandOrControl+Alt+I' : 'CommandOrControl+Shift+I';
-  globalShortcut.register(devToolsShortcut, () => {
-    mainWindow?.webContents.toggleDevTools();
-  });
+  // The window only ever shows our own UI
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', e => e.preventDefault());
+  mainWindow.on('closed', () => { mainWindow = null; });
 }
 
-app.whenReady().then(() => {
-  registerIpcHandlers();
-  createWindow();
-});
+// Two copies would overwrite each other's licence and scan files
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.focus();
+  });
+  app.whenReady().then(() => {
+    registerIpcHandlers();
+    createWindow();
+    revalidateLicense();
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

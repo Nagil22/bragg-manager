@@ -9,9 +9,9 @@ interface Props {
   onClose: () => void;
 }
 
-const AI_MODEL = 'anthropic/claude-haiku-3';
+const AI_MODEL = 'NVIDIA Nemotron 3 Ultra (free)';
 const AI_PROVIDER = 'OpenRouter';
-const AI_PROVIDER_URL = 'https://openrouter.ai';
+const AI_KEYS_URL = 'https://openrouter.ai/keys';
 
 export default function SettingsModal({ onClose }: Props) {
   const [apiKey, setApiKey] = useState('');
@@ -44,6 +44,20 @@ export default function SettingsModal({ onClose }: Props) {
       }
     } catch (e: any) {
       setLicError(e.message ?? 'Activation failed.');
+    } finally {
+      setLicActivating(false);
+    }
+  };
+
+  const handleDeactivate = async () => {
+    setLicActivating(true);
+    setLicError(null);
+    try {
+      const result = await window.storeSmartAPI.deactivateLicense();
+      if (result.success) setLicense(await window.storeSmartAPI.getLicenseState());
+      else setLicError(result.message);
+    } catch (e: any) {
+      setLicError(e.message ?? 'Could not remove the licence.');
     } finally {
       setLicActivating(false);
     }
@@ -85,7 +99,7 @@ export default function SettingsModal({ onClose }: Props) {
         borderRadius: 18, width: '90%', maxWidth: 460,
         boxShadow: '0 32px 80px rgba(0,0,0,0.6)',
         animation: 'slideIn 0.2s ease',
-        overflow: 'hidden',
+        maxHeight: '90vh', overflowY: 'auto',
       }}>
         {/* Top accent bar */}
         <div style={{ height: 3, background: `linear-gradient(90deg, ${COLORS.accent}, ${COLORS.purple})` }} />
@@ -167,8 +181,8 @@ export default function SettingsModal({ onClose }: Props) {
             </div>
             <div style={{ fontSize: 12, color: COLORS.textMuted, lineHeight: 1.6, marginBottom: 12 }}>
               Get a free key at{' '}
-              <span style={{ color: COLORS.accent, fontFamily: "'DM Mono', monospace" }}>openrouter.ai</span>
-              {' '}— your key is encrypted and stored only on this device, never sent anywhere except OpenRouter.
+              <button onClick={() => window.storeSmartAPI.openExternal(AI_KEYS_URL)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, color: COLORS.accent, textDecoration: 'underline' }}>openrouter.ai/keys</button>
+              {' '}— your key is encrypted and stored only on this device, never sent anywhere except OpenRouter. AI features send file names, folder paths, sizes and dates (never contents); free models may log what they receive.
             </div>
 
             <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
@@ -236,7 +250,14 @@ export default function SettingsModal({ onClose }: Props) {
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600, color: COLORS.accent }}>Pro — Unlimited access</div>
                   {license.licenseKey && <div style={{ fontSize: 11, color: COLORS.textMuted, fontFamily: FONT.mono, marginTop: 2 }}>{license.licenseKey.slice(0, 8)}…</div>}
+                  {licError && <div style={{ fontSize: 11, color: COLORS.red, marginTop: 4 }}>{licError}</div>}
                 </div>
+                {license.licenseKey && (
+                  <button onClick={handleDeactivate} disabled={licActivating} title="Frees this activation so you can use the key on another computer"
+                    style={{ marginLeft: 'auto', background: 'none', border: 'none', color: COLORS.textSecondary, fontSize: 12, cursor: 'pointer' }}>
+                    {licActivating ? 'Removing…' : 'Remove from this device'}
+                  </button>
+                )}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

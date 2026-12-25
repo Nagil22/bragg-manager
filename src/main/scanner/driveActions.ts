@@ -1,7 +1,7 @@
-import { StorageAction, DriveInfo, FileMeta, Recommendation } from '../../shared/types';
+import { DriveInfo, FileMeta } from '../../shared/types';
 import * as fs from 'fs-extra';
 import * as path from 'path';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 
 // ── Drive detection ──────────────────────────────────────────────────────────
 
@@ -22,6 +22,7 @@ async function getStatfs(mountPath: string): Promise<{ total: number; free: numb
   } catch { return null; }
 }
 
+/** The writable non-system volume with the most free space (skips mounted DMGs and other read-only images). */
 async function detectDriveMac(): Promise<DriveInfo | null> {
   let rootDev: number;
   try { rootDev = (await fs.stat('/')).dev; } catch { return null; }
@@ -29,45 +30,50 @@ async function detectDriveMac(): Promise<DriveInfo | null> {
   let names: string[];
   try { names = await fs.readdir('/Volumes'); } catch { return null; }
 
+  let best: DriveInfo | null = null;
   for (const name of names) {
+    if (name.startsWith('.') || name.startsWith('com.apple.')) continue;
     const mountPath = `/Volumes/${name}`;
-    try {
-      // 4-second timeout per path — prevents hanging on stale NFS/SMB mounts
-      const stat = await withTimeout(fs.stat(mountPath), 4000);
-      if (!stat || stat.dev === rootDev) continue; // timed out or same device as /
-      const space = await withTimeout(getStatfs(mountPath), 4000);
-      if (!space) continue;
-      return { name, mountPoint: mountPath, capacity: space.total, free: space.free, isRemovable: true };
-    } catch { continue; }
+    // 4-second timeout per path — prevents hanging on stale NFS/SMB mounts
+    const stat = await withTimeout(fs.stat(mountPath), 4000);
+    if (!stat || stat.dev === rootDev) continue; // timed out or same device as /
+    const writable = await withTimeout(fs.access(mountPath, fs.constants.W_OK).then(() => true), 4000);
+    if (!writable) continue;
+    const space = await withTimeout(getStatfs(mountPath), 4000);
+    if (!space) continue;
+    if (!best || space.free > best.free) {
+      best = { name, mountPoint: mountPath, capacity: space.total, free: space.free, isRemovable: true };
+    }
   }
-  return null;
+  return best;
 }
 
+/** Parse Get-CimInstance JSON (an object for one disk, an array for several). */
+export function parseWindowsDisks(json: string, systemDrive = 'C:'): DriveInfo | null {
+  let rows: any;
+  try { rows = JSON.parse(json); } catch { return null; }
+  const drives = (Array.isArray(rows) ? rows : [rows])
+    // 2 = removable, 3 = fixed (USB hard drives report as fixed)
+    .filter(d => d && d.Size > 0 && (d.DriveType === 2 || d.DriveType === 3)
+      && String(d.DeviceID).toUpperCase() !== systemDrive.toUpperCase())
+    .sort((a, b) => (a.DriveType - b.DriveType) || (b.FreeSpace - a.FreeSpace));
+  const d = drives[0];
+  return d ? {
+    name: d.VolumeName || d.DeviceID,
+    mountPoint: d.DeviceID + '\\',
+    capacity: Number(d.Size), free: Number(d.FreeSpace) || 0,
+    isRemovable: d.DriveType === 2,
+  } : null;
+}
+
+// PowerShell rather than wmic: wmic is no longer installed by default on Windows 11
 async function detectDriveWin(): Promise<DriveInfo | null> {
   return new Promise(resolve => {
-    exec(
-      'wmic logicaldisk get DeviceId,DriveType,FreeSpace,Size,VolumeName /format:csv',
-      { timeout: 8000 },
-      (_err: any, stdout: string) => {
-        if (!stdout) { resolve(null); return; }
-        const lines = stdout.trim().split(/\r?\n/).filter(l => l.trim() && !l.startsWith('Node'));
-        for (const line of lines) {
-          const [, deviceId, driveType, freeSpace, size, volumeName] = line.split(',').map(s => s.trim());
-          if (!deviceId || deviceId.toUpperCase() === 'C:') continue;
-          if (driveType === '5') continue; // CD-ROM
-          if (!size || size === '0') continue;
-          resolve({
-            name: volumeName || deviceId,
-            mountPoint: deviceId + '\\',
-            capacity: parseInt(size) || 0,
-            free: parseInt(freeSpace) || 0,
-            isRemovable: driveType === '2',
-          });
-          return;
-        }
-        resolve(null);
-      }
-    );
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      'Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,DriveType,FreeSpace,Size,VolumeName | ConvertTo-Json -Compress',
+    ], { timeout: 15000, windowsHide: true }, (_err, stdout) => {
+      resolve(stdout ? parseWindowsDisks(stdout, process.env.SystemDrive) : null);
+    });
   });
 }
 
@@ -77,33 +83,7 @@ export async function detectDrive(): Promise<DriveInfo | null> {
   return null;
 }
 
-// ── Single-rec action (move / delete) ───────────────────────────────────────
-
-export async function executeAction(
-  action: StorageAction,
-  destinationFolder?: string
-): Promise<{ success: boolean; message: string }> {
-  try {
-    if (action.type === 'delete') {
-      for (const file of action.files) await fs.remove(file.path);
-      return { success: true, message: `Deleted ${action.files.length} files` };
-    }
-    if (action.type === 'move') {
-      if (!destinationFolder) throw new Error('Destination folder required for move');
-      await fs.mkdirp(destinationFolder);
-      for (const file of action.files) {
-        const dest = path.join(destinationFolder, file.name);
-        await fs.move(file.path, dest, { overwrite: false });
-      }
-      return { success: true, message: `Moved ${action.files.length} files to ${destinationFolder}` };
-    }
-    return { success: false, message: 'Unknown action type' };
-  } catch (err: any) {
-    return { success: false, message: err.message };
-  }
-}
-
-// ── Bulk drive archive — type/year organised ─────────────────────────────────
+// ── Archive layout: Type/Year ────────────────────────────────────────────────
 
 const TYPE_FOLDER: Record<string, string> = {
   video:     'Videos',
@@ -121,127 +101,4 @@ export function getDriveDestDir(file: FileMeta, driveMount: string): string {
   const year   = new Date(file.mtime).getFullYear();
   const folder = TYPE_FOLDER[file.type] ?? 'Other';
   return path.join(driveMount, folder, String(year));
-}
-
-// ── AI-guided drive archive ───────────────────────────────────────────────────
-
-/**
- * Resolve an AI-suggested absolute path (e.g. "/Volumes/MyDrive/Old Videos")
- * to a path rooted at the actual drive mount point.
- * Strips leading /Volumes/<name> (macOS) or <DriveLetter>:\ (Windows).
- */
-function resolveAISuggestedPath(suggestedFolder: string, driveMount: string): string {
-  const normalised = suggestedFolder.replace(/\\/g, '/');
-  const parts      = normalised.split('/').filter(Boolean);
-
-  if (parts.length >= 2 && parts[0].toLowerCase() === 'volumes') {
-    // /Volumes/<driveName>/relative/path
-    const relative = parts.slice(2).join('/');
-    return relative ? path.join(driveMount, relative) : driveMount;
-  }
-  if (parts.length >= 1 && /^[A-Za-z]:/.test(parts[0])) {
-    // D:/relative/path
-    const relative = parts.slice(1).join('/');
-    return relative ? path.join(driveMount, relative) : driveMount;
-  }
-  // Already relative
-  return path.join(driveMount, suggestedFolder);
-}
-
-export async function moveWithAISuggestions(
-  recs: Recommendation[],
-  driveMountPoint: string,
-  onProgress?: (done: number, total: number, currentFile: string) => void
-): Promise<{ success: boolean; moved: number; failed: Array<{ file: string; error: string }> }> {
-  const failed: Array<{ file: string; error: string }> = [];
-  let moved = 0;
-
-  const pairs = recs
-    .filter(r => r.type === 'move')
-    .flatMap(r => r.files.map(f => ({ file: f, rec: r })));
-
-  for (const { file, rec } of pairs) {
-    try {
-      const destDir = rec.suggestedFolder
-        ? resolveAISuggestedPath(rec.suggestedFolder, driveMountPoint)
-        : getDriveDestDir(file, driveMountPoint);
-
-      // Collision-safe name
-      let destName = file.name;
-      let destPath = path.join(destDir, destName);
-      let counter  = 1;
-      while (await fs.pathExists(destPath)) {
-        const ext  = path.extname(file.name);
-        const base = path.basename(file.name, ext);
-        destName   = `${base}_${counter}${ext}`;
-        destPath   = path.join(destDir, destName);
-        counter++;
-      }
-
-      await fs.mkdirp(destDir);
-      await fs.copy(file.path, destPath);
-
-      // Verify before deleting original
-      const [srcStat, dstStat] = await Promise.all([fs.stat(file.path), fs.stat(destPath)]);
-      if (srcStat.size !== dstStat.size) {
-        await fs.remove(destPath);
-        throw new Error('Copy verification failed: size mismatch');
-      }
-
-      await fs.remove(file.path);
-      moved++;
-      onProgress?.(moved, pairs.length, file.name);
-    } catch (err: any) {
-      failed.push({ file: file.name, error: err.message });
-    }
-  }
-
-  return { success: failed.length === 0, moved, failed };
-}
-
-// ── Bulk drive archive — type/year organised ─────────────────────────────────
-
-export async function moveToDrive(
-  files: FileMeta[],
-  driveMountPoint: string,
-  onProgress?: (done: number, total: number) => void
-): Promise<{ success: boolean; moved: number; failed: Array<{ file: string; error: string }> }> {
-  const failed: Array<{ file: string; error: string }> = [];
-  let moved = 0;
-
-  for (const file of files) {
-    try {
-      const destDir = getDriveDestDir(file, driveMountPoint);
-
-      // Handle name collisions
-      let destName = file.name;
-      let destPath = path.join(destDir, destName);
-      let counter  = 1;
-      while (await fs.pathExists(destPath)) {
-        const ext  = path.extname(file.name);
-        const base = path.basename(file.name, ext);
-        destName   = `${base}_${counter}${ext}`;
-        destPath   = path.join(destDir, destName);
-        counter++;
-      }
-
-      await fs.mkdirp(destDir);
-      await fs.copy(file.path, destPath);
-
-      // Verify by size before deleting original
-      const [srcStat, dstStat] = await Promise.all([fs.stat(file.path), fs.stat(destPath)]);
-      if (srcStat.size !== dstStat.size) {
-        await fs.remove(destPath);
-        throw new Error('Copy verification failed: size mismatch');
-      }
-
-      await fs.remove(file.path);
-      moved++;
-      onProgress?.(moved, files.length);
-    } catch (err: any) {
-      failed.push({ file: file.name, error: err.message });
-    }
-  }
-
-  return { success: failed.length === 0, moved, failed };
 }

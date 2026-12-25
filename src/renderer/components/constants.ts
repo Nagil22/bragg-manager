@@ -1,3 +1,5 @@
+import { Recommendation } from '../../shared/types';
+
 // macOS-aligned dark design tokens
 export const COLORS = {
   // Backgrounds
@@ -31,7 +33,7 @@ export const COLORS = {
   // Text
   textPrimary:   '#F2F2F7',
   textSecondary: '#8E8E93',
-  textMuted:     '#48484A',
+  textMuted:     '#7C7C82',
 };
 
 // System font stack — feels native on macOS
@@ -50,4 +52,15 @@ export function formatFileSize(bytes: number): string {
 export function formatCount(n: number): string {
   if (n < 1000) return String(n);
   return (n / 1000).toFixed(1) + 'k';
+}
+
+const IS_WINDOWS = navigator.userAgent.includes('Windows');
+export const TRASH    = IS_WINDOWS ? 'Recycle Bin' : 'Trash';
+export const COMPUTER = IS_WINDOWS ? 'PC' : 'Mac';
+
+/** Total size across recommendations, counting a file once even if several list it. */
+export function uniqueBytes(recs: Recommendation[]): number {
+  const seen = new Map<string, number>();
+  for (const r of recs) for (const f of r.files) seen.set(f.id, f.size);
+  return [...seen.values()].reduce((a, b) => a + b, 0);
 }

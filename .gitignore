@@ -2,7 +2,10 @@
 .env
 .env.*
 !.env.example
-src/main/adminSecret.ts   # gitignored — copy adminSecret.example.ts and set password
+# Kept so an old local copy can never be committed again
+src/main/adminSecret.ts
+
+server/data/
 
 # ── Dependencies ─────────────────────────────────────────────────────────────
 node_modules/
@@ -32,6 +35,7 @@ build/linux*/
 # ── OS ───────────────────────────────────────────────────────────────────────
 .DS_Store
 .DS_Store?
+._*
 Thumbs.db
 Desktop.ini
 

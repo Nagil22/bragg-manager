@@ -344,7 +344,7 @@
     <a href="#pricing">Pricing</a>
     <a href="#faq">FAQ</a>
   </div>
-  <a class="nav-cta" href="https://braggmanager.lemonsqueezy.com" target="_blank" rel="noopener">Get Pro →</a>
+  <a class="nav-cta" href="#pricing">Get Pro →</a>
   <button class="nav-hamburger" id="hamburger" aria-label="Menu">
     <span></span><span></span><span></span>
   </button>
@@ -356,14 +356,14 @@
   <a href="#how" onclick="closeMobile()">How it works</a>
   <a href="#pricing" onclick="closeMobile()">Pricing</a>
   <a href="#faq" onclick="closeMobile()">FAQ</a>
-  <a class="m-cta" href="#pricing" onclick="closeMobile()">Get Pro — ₦18,000 / $13 →</a>
+  <a class="m-cta" href="#pricing" onclick="closeMobile()">Get Pro — ₦18,000 →</a>
 </div>
 
 <!-- HERO -->
 <div class="hero">
   <div class="hero-announce">🇳🇬 Built in Nigeria · Ships Worldwide</div>
   <span class="hero-kicker">Storage Cleaner for Mac &amp; Windows</span>
-  <h1>Your Disk Is Full.<br>Fix It in 60 Seconds.</h1>
+  <h1>Your Disk Is Full.<br>See What's Filling It.</h1>
   <p>Bragg Manager scans your drive, finds duplicates, bloated files, old junk and cached data — and clears them with a single click. No subscription. No fluff.</p>
   <div class="hero-actions">
     <a class="btn-primary" href="#download">⬇ Download for Mac</a>
@@ -375,7 +375,7 @@
 <!-- STATS -->
 <div class="stats-bar">
   <div class="stat"><div class="stat-val">4</div><div class="stat-label">FREE SCANS</div></div>
-  <div class="stat"><div class="stat-val">7</div><div class="stat-label">FREE ACTIONS</div></div>
+  <div class="stat"><div class="stat-val">6</div><div class="stat-label">FREE CLEAN-UPS</div></div>
   <div class="stat"><div class="stat-val">4</div><div class="stat-label">DETECTION ENGINES</div></div>
   <div class="stat"><div class="stat-val">₦18K</div><div class="stat-label">ONE-TIME, NO SUB</div></div>
   <div class="stat"><div class="stat-val">2</div><div class="stat-label">PLATFORMS</div></div>
@@ -390,7 +390,7 @@
     <div class="feat-card accent">
       <div class="feat-icon">🔁</div>
       <div class="feat-title">Duplicate Detection</div>
-      <div class="feat-desc">Finds identical files scattered across your drive — same content, different names or folders. Keeps the one you choose, removes the rest.</div>
+      <div class="feat-desc">Compares what's inside your files, not just their names, so only exact copies match. One copy is always kept, and you see which one before anything moves.</div>
     </div>
     <div class="feat-card red">
       <div class="feat-icon">📦</div>
@@ -405,17 +405,17 @@
     <div class="feat-card purple">
       <div class="feat-icon">🧹</div>
       <div class="feat-title">Junk Removal</div>
-      <div class="feat-desc">Catches temporary files, logs, caches, .DS_Store files and other system clutter your apps leave behind.</div>
+      <div class="feat-desc">Catches old temporary files, logs, app caches and .DS_Store files. App settings, system files and code projects are left alone.</div>
     </div>
     <div class="feat-card blue">
       <div class="feat-icon">🤖</div>
       <div class="feat-title">AI Enhancement</div>
-      <div class="feat-desc">Powered by AI via OpenRouter. Turn it on and every recommendation gets a plain-English explanation and smarter folder suggestions. Pro users also get the full AI Chat assistant.</div>
+      <div class="feat-desc">Optional. Add your own free OpenRouter key and recommendations come with short reasons and folder suggestions. Pro adds unlimited AI chat about your scan.</div>
     </div>
     <div class="feat-card accent">
       <div class="feat-icon">💾</div>
       <div class="feat-title">External Drive Archiving</div>
-      <div class="feat-desc">Plug in a USB drive and move media files directly to it, auto-organised by type and year. Originals deleted after verification.</div>
+      <div class="feat-desc">Plug in a USB drive and move media files directly to it, auto-organised by type and year. Each copy is checked against the original before the original is removed.</div>
     </div>
   </div>
 </section>
@@ -443,7 +443,7 @@
       <div class="step-num">03</div>
       <div>
         <div class="step-title">Delete or move — your choice</div>
-        <div class="step-desc">Approve a recommendation to delete or move files. Bragg Manager confirms before anything is touched, and shows you exactly what changed. Files removed from your drive are gone — no recovery bin required.</div>
+        <div class="step-desc">Approve a recommendation to send files to the Trash (or Recycle Bin) or move them to another folder or drive. Changed your mind? Restore them from the Trash.</div>
       </div>
     </div>
   </div>
@@ -475,17 +475,21 @@
     <!-- Pro -->
     <div class="price-card pro">
       <div class="price-tier">Pro</div>
-      <div class="price-val">₦18,000 <span>/ $13</span></div>
+      <div class="price-val">₦18,000 <span>(about $13)</span></div>
       <div class="price-period">One-time payment · lifetime access</div>
       <ul class="price-features">
         <li><span class="tick">✓</span> Everything in Free</li>
         <li><span class="tick">✓</span> Unlimited scans, moves &amp; deletes</li>
-        <li><span class="tick">✓</span> Unlimited AI chat assistant</li>
+        <li><span class="tick">✓</span> Unlimited AI chat (your own free OpenRouter key)</li>
         <li><span class="tick">✓</span> AI enhancement (smarter suggestions)</li>
-        <li><span class="tick">✓</span> External drive archiving</li>
+        <li><span class="tick">✓</span> Unlimited external drive archiving</li>
         <li><span class="tick">✓</span> Mac + Windows — one licence</li>
       </ul>
-      <a class="price-btn buy" href="https://braggmanager.lemonsqueezy.com" target="_blank" rel="noopener">Buy Pro — ₦18,000 / $13 →</a>
+      <form action="/buy" method="post">
+        <label for="buy-email" style="display:block;font-size:13px;margin-bottom:6px;">Email for your receipt</label>
+        <input id="buy-email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com" style="width:100%;box-sizing:border-box;padding:12px;margin-bottom:10px;border-radius:10px;border:1px solid var(--border);background:#0c0c0e;color:#f0f0f2;font-size:16px;" />
+        <button class="price-btn buy" type="submit" style="width:100%;cursor:pointer;font-family:inherit;">Buy Pro with Paystack — ₦18,000</button>
+      </form>
     </div>
   </div>
 </section>
@@ -500,9 +504,9 @@
     <div class="platform-pill"><div class="dot"></div> Windows 10 / 11 · 64-bit</div>
   </div>
   <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-    <a class="btn-primary" href="https://github.com/Nagil22/bragg-manager/releases/latest/download/Bragg.Manager-1.0.0-arm64.dmg">⬇ Download for Mac (Apple Silicon)</a>
-    <a class="btn-primary" href="https://github.com/Nagil22/bragg-manager/releases/latest/download/Bragg.Manager-1.0.0.dmg" style="opacity:0.8;">⬇ Download for Mac (Intel)</a>
-    <a class="btn-secondary" href="https://github.com/Nagil22/bragg-manager/releases/latest/download/Bragg.Manager.Setup.1.0.0.exe">⬇ Download for Windows (.exe)</a>
+    <a class="btn-primary" href="https://github.com/Nagil22/bragg-manager/releases/latest/download/Bragg-Manager-mac-arm64.dmg">⬇ Download for Mac (Apple Silicon)</a>
+    <a class="btn-primary" href="https://github.com/Nagil22/bragg-manager/releases/latest/download/Bragg-Manager-mac-x64.dmg" style="opacity:0.8;">⬇ Download for Mac (Intel)</a>
+    <a class="btn-secondary" href="https://github.com/Nagil22/bragg-manager/releases/latest/download/Bragg-Manager-Setup.exe">⬇ Download for Windows (.exe)</a>
   </div>
   <p style="font-size:12px; color:var(--text3); margin-top:16px;">Free tier · 4 scans included · No account needed</p>
 </section>
@@ -513,28 +517,9 @@
   <h2 class="section-title" style="margin-bottom: 36px;">Common questions</h2>
   <div class="faq">
     <div class="faq-item">
-      <div class="faq-q">macOS says "Bragg Manager is damaged and can't be opened" — what do I do?</div>
-      <div class="faq-a">This is a macOS security warning for unsigned apps — the app is fine. On macOS 15 (Sequoia) the "Open Anyway" button no longer shows, so run one Terminal command to clear the quarantine flag:
-        <ol style="margin:12px 0 12px 16px; display:flex; flex-direction:column; gap:6px;">
-          <li>Open <strong>Terminal</strong> (search Spotlight for "Terminal")</li>
-          <li>Paste this command and press <strong>Enter</strong>:</li>
-        </ol>
-        <div class="terminal-wrap">
-          <div class="terminal-bar">
-            <span class="terminal-dot r"></span>
-            <span class="terminal-dot a"></span>
-            <span class="terminal-dot g"></span>
-            <span class="terminal-label">Terminal — zsh</span>
-          </div>
-          <div class="terminal-body">
-            <div class="terminal-line">
-              <span class="terminal-prompt">nagil@mac ~ %</span>
-              <span class="terminal-cmd">xattr -cr /Applications/Bragg\ Manager.app</span>
-            </div>
-          </div>
-        </div>
-        Then open Bragg Manager normally — it launches instantly. You only need to do this once.<br><br>
-        On macOS 13–14 you can instead go to <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong> after the first blocked attempt.
+      <div class="faq-q">macOS blocks Bragg Manager the first time — what do I do?</div>
+      <div class="faq-a">
+        macOS asks for confirmation when an app isn't registered with Apple. Click <strong>Done</strong>, then open <strong>System Settings → Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong>. You only need to do this once.
       </div>
     </div>
     <div class="faq-item">
@@ -556,7 +541,7 @@
 
     <div class="faq-item">
       <div class="faq-q">Will it delete my files without asking?</div>
-      <div class="faq-a">No. Bragg Manager always shows you exactly what it will remove before anything is touched. You approve every action. Deleting a batch of more than 5 files triggers an extra confirmation.</div>
+      <div class="faq-a">No. Bragg Manager always shows you exactly what it will remove before anything is touched. You approve every action, and deleted files go to your Trash or Recycle Bin, so you can restore them.</div>
     </div>
     <div class="faq-item">
       <div class="faq-q">What does the AI enhancement actually do?</div>
@@ -564,11 +549,11 @@
     </div>
     <div class="faq-item">
       <div class="faq-q">What are the free tier limits?</div>
-      <div class="faq-a">Free gives you <strong style="color:#f0f0f2;">7 actions total</strong>: 4 scans, 3 deletes, 3 moves, and 1 AI question. Your scan results are always saved — you can browse, search, and review all recommendations from your last scan even after hitting the limit. Upgrade to Pro for unlimited everything.</div>
+      <div class="faq-a">Free gives you <strong style="color:#f0f0f2;">4 scans every 3 weeks</strong> (3 hours apart), plus 3 deletes, 3 moves and 1 AI question in total. One delete or move can cover up to 200 files. Your scan results are always saved — you can browse, search, and review all recommendations from your last scan even after hitting the limit. Upgrade to Pro for unlimited everything.</div>
     </div>
     <div class="faq-item">
       <div class="faq-q">Can Nigerians pay with a local card?</div>
-      <div class="faq-a">Yes — Lemon Squeezy accepts Visa and Mastercard including dollar-enabled Nigerian cards (GTBank, Zenith, UBA). If your Naira card is blocked for international transactions, a virtual dollar card (Grey, Chipper, Geegpay) works too.</div>
+      <div class="faq-a">Yes. Payment is through Paystack in naira, so your normal Naira card works. Paystack shows every way you can pay at checkout. Paying from abroad? The price is still in naira, and your bank converts it.</div>
     </div>
     <div class="faq-item">
       <div class="faq-q">Is this a subscription?</div>
@@ -576,7 +561,7 @@
     </div>
     <div class="faq-item">
       <div class="faq-q">How do I activate my licence after purchase?</div>
-      <div class="faq-a">After payment on Lemon Squeezy you'll receive an email with a license key. Open Bragg Manager → Settings → paste the key → click Activate. The app unlocks immediately, no internet connection required after activation.</div>
+      <div class="faq-a">Your licence key appears as soon as your payment goes through. Save it, then open Bragg Manager → Settings → paste the key → click Activate. The app unlocks immediately and keeps working offline. One key covers two devices. To switch computers, choose Settings → Remove from this device first.</div>
     </div>
   </div>
 </section>
@@ -588,8 +573,8 @@
     <span>© 2026 Bragg Manager. All rights reserved.</span>
   </div>
   <div class="footer-links">
-    <a href="mailto:support@braggmanager.com">Support</a>
-    <a href="https://braggmanager.lemonsqueezy.com" target="_blank" rel="noopener">Buy Pro</a>
+    <a href="mailto:nagil@bragglabs.com.ng">Support</a>
+    <a href="#pricing">Buy Pro</a>
     <a href="terms.html">Terms</a>
     <a href="privacy.html">Privacy</a>
     <a href="eula.html">EULA</a>

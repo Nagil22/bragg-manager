@@ -1,25 +1,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { DriveInfo, Recommendation } from '../../shared/types';
+import { ActionResult, DriveInfo, Recommendation } from '../../shared/types';
 import GlowCircle from './GlowCircle';
-import { COLORS, FONT, formatFileSize } from './constants';
+import { COLORS, FONT, formatFileSize, uniqueBytes } from './constants';
 
 type ArrangeState = 'idle' | 'confirm' | 'running' | 'done' | 'error';
 
 interface Props {
   aiRecs?: Recommendation[];
-  onFilesArchived?: (archivedFileIds: Set<string>) => void;
+  onArchived?: (result: ActionResult) => void;
+  onShowPaywall: () => void;
 }
 
-export default function ExternalDrivePanel({ aiRecs = [], onFilesArchived }: Props) {
+export default function ExternalDrivePanel({ aiRecs = [], onArchived, onShowPaywall }: Props) {
   const [drive,        setDrive]        = useState<DriveInfo | null>(null);
   const [detecting,    setDetecting]    = useState(false);
   const [arrangeState, setArrangeState] = useState<ArrangeState>('idle');
   const [progress,     setProgress]     = useState({ done: 0, total: 0, currentFile: '' });
-  const [result,       setResult]       = useState<{ moved: number; failed: Array<{ file: string; error: string }> } | null>(null);
+  const [result,       setResult]       = useState<ActionResult | null>(null);
 
   const aiMoveRecs  = aiRecs.filter(r => r.type === 'move' && r.aiEnhanced);
-  const aiFileCount = aiMoveRecs.reduce((n, r) => n + r.files.length, 0);
-  const aiBytes     = aiMoveRecs.reduce((n, r) => n + r.sizeBytes, 0);
+  const aiFileCount = new Set(aiMoveRecs.flatMap(r => r.files.map(f => f.id))).size;
+  const aiBytes     = uniqueBytes(aiMoveRecs);
 
   const checkDrive = async () => {
     setDetecting(true);
@@ -50,17 +51,15 @@ export default function ExternalDrivePanel({ aiRecs = [], onFilesArchived }: Pro
     setProgress({ done: 0, total: aiFileCount, currentFile: '' });
     try {
       const res = await window.storeSmartAPI.aiMoveToDrive(aiMoveRecs, drive.mountPoint);
+      if (res.limitReached) { setArrangeState('idle'); onShowPaywall(); return; }
       setResult(res);
-      setArrangeState(res.failed.length === 0 || res.moved > 0 ? 'done' : 'error');
-      if (res.moved > 0 && onFilesArchived) {
-        const ids = new Set(aiMoveRecs.flatMap(r => r.files.map(f => f.id)));
-        onFilesArchived(ids);
-      }
+      setArrangeState(res.doneIds.length > 0 ? 'done' : 'error');
+      if (res.doneIds.length > 0) onArchived?.(res);
     } catch (err: any) {
       setArrangeState('error');
-      setResult({ moved: 0, failed: [{ file: '', error: err.message }] });
+      setResult({ success: false, message: err.message, doneIds: [], doneBytes: 0, failed: [{ file: '', error: err.message }] });
     }
-  }, [drive, aiMoveRecs, aiFileCount, onFilesArchived]);
+  }, [drive, aiMoveRecs, aiFileCount, onArchived, onShowPaywall]);
 
   const reset = () => { setArrangeState('idle'); setResult(null); setProgress({ done: 0, total: 0, currentFile: '' }); };
 
@@ -168,7 +167,7 @@ export default function ExternalDrivePanel({ aiRecs = [], onFilesArchived }: Pro
           {arrangeState === 'done' && result && (
             <div style={{ padding: '14px', borderRadius: 12, background: COLORS.accentDim, border: `1px solid rgba(0,212,184,0.3)` }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: COLORS.accent, marginBottom: 4 }}>
-                ✅ Done — {result.moved} file{result.moved !== 1 ? 's' : ''} moved
+                ✅ Done — {result.doneIds.length} file{result.doneIds.length !== 1 ? 's' : ''} moved
               </div>
               {result.failed.length > 0 && (
                 <div style={{ fontSize: 11, color: COLORS.amber, marginBottom: 8 }}>{result.failed.length} failed</div>
@@ -204,7 +203,7 @@ export default function ExternalDrivePanel({ aiRecs = [], onFilesArchived }: Pro
       ) : (
         <div style={{ textAlign: 'center', padding: '16px 0' }}>
           <div style={{ fontSize: 12, color: COLORS.textSecondary, marginBottom: 14, lineHeight: 1.5 }}>
-            Connect a USB drive and it will appear here automatically.
+            Connect a USB drive, then refresh.
           </div>
           <button onClick={checkDrive} disabled={detecting} style={{
             padding: '9px 20px', borderRadius: 8, cursor: detecting ? 'default' : 'pointer',

@@ -1,4 +1,4 @@
-import { FileMeta, Recommendation, StorageAction, DriveInfo, ChatMessage, ScanContext } from '../../shared/types';
+import { FileMeta, Recommendation, StorageAction, ActionResult, DriveInfo, ChatMessage, ScanContext } from '../../shared/types';
 
 export interface LicenseState {
   scanCount:          number;
@@ -14,6 +14,9 @@ export interface LicenseState {
 }
 
 declare global {
+  /** Replaced at build time by webpack */
+  const process: { env: { NODE_ENV: 'production' | 'development' } };
+
   interface Window {
     storeSmartAPI: {
       // Scan
@@ -29,18 +32,18 @@ declare global {
       moveToDrive: (
         files: FileMeta[],
         driveMountPoint: string
-      ) => Promise<{ success: boolean; moved: number; failed: Array<{ file: string; error: string }> }>;
+      ) => Promise<ActionResult>;
       aiMoveToDrive: (
         recs: Recommendation[],
         driveMountPoint: string
-      ) => Promise<{ success: boolean; moved: number; failed: Array<{ file: string; error: string }> }>;
+      ) => Promise<ActionResult>;
 
       // Actions
-      executeAction: (action: StorageAction, destination?: string) => Promise<{ success: boolean; message: string }>;
+      executeAction: (action: StorageAction, suggestedFolder?: string) => Promise<ActionResult>;
 
       // Dialogs + device
       selectDirectory: () => Promise<string | null>;
-      getDeviceInfo:   () => Promise<{ hostname: string; totalStorageGB: number }>;
+      getDeviceInfo:   () => Promise<{ hostname: string; totalStorageGB: number; usedStorageGB: number }>;
 
       // API key
       getApiKey:   () => Promise<string | null>;
@@ -74,6 +77,7 @@ declare global {
 
       // Shell
       openExternal: (url: string) => Promise<void>;
+      showInFolder: (filePath: string) => Promise<void>;
 
       // Scan cache
       loadScanCache: () => Promise<{ files: FileMeta[]; recs: Recommendation[]; dirPath: string; timestamp: number } | null>;
@@ -81,17 +85,11 @@ declare global {
       // License
       getLicenseState: () => Promise<LicenseState>;
       activateLicense: (key: string) => Promise<{ success: boolean; message: string }>;
-      incrementAiChat: () => Promise<void>;
-      incrementMove:   () => Promise<void>;
-      incrementDelete: () => Promise<void>;
+      deactivateLicense: () => Promise<{ success: boolean; message: string }>;
 
-      // Admin
-      adminVerifyPassword: (pwd: string) => Promise<boolean>;
+      // Developer panel (unpackaged builds only)
       adminResetScans: () => Promise<void>;
       adminSetPro:     (isPro: boolean) => Promise<void>;
-      adminFetchSales: (token: string) => Promise<any>;
-      adminSaveToken:  (token: string) => Promise<void>;
-      adminLoadToken:  () => Promise<string | null>;
     };
   }
 }

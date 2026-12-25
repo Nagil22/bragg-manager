@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { FileMeta, DriveInfo } from '../../shared/types';
-import { COLORS, FONT, formatFileSize } from './constants';
+import { ActionResult, FileMeta, DriveInfo } from '../../shared/types';
+import { COLORS, FONT, formatFileSize, COMPUTER } from './constants';
 import Icon from './Icon';
 
 const TYPE_FOLDER: Record<string, string> = {
@@ -28,7 +28,7 @@ export function getDriveDestPath(file: FileMeta, driveMount: string): string {
 interface Props {
   files:       FileMeta[];
   drive:       DriveInfo;
-  onDone:      (moved: number) => void;
+  onDone:      (result: ActionResult) => void;
   onCancel:    () => void;
 }
 
@@ -37,7 +37,7 @@ type ModalState = 'preview' | 'moving' | 'done';
 export default function DriveConfirmModal({ files, drive, onDone, onCancel }: Props) {
   const [modalState, setModalState] = useState<ModalState>('preview');
   const [progress,   setProgress]   = useState({ done: 0, total: files.length });
-  const [result,     setResult]     = useState<{ moved: number; failed: Array<{ file: string; error: string }> } | null>(null);
+  const [result,     setResult]     = useState<ActionResult | null>(null);
   const [activeTab,  setActiveTab]  = useState<'all' | 'video' | 'photo' | 'audio' | 'document' | 'other'>('all');
 
   const totalBytes  = files.reduce((s, f) => s + f.size, 0);
@@ -71,7 +71,7 @@ export default function DriveConfirmModal({ files, drive, onDone, onCancel }: Pr
       const res = await window.storeSmartAPI.moveToDrive(files, drive.mountPoint);
       setResult(res);
     } catch (e: any) {
-      setResult({ moved: 0, failed: files.map(f => ({ file: f.name, error: e.message })) });
+      setResult({ success: false, message: e.message, doneIds: [], doneBytes: 0, failed: [{ file: drive.name, error: e.message }] });
     } finally {
       window.storeSmartAPI.offDriveMoveProgress(handler);
       setModalState('done');
@@ -202,7 +202,7 @@ export default function DriveConfirmModal({ files, drive, onDone, onCancel }: Pr
               display: 'flex', gap: 7, alignItems: 'flex-start',
             }}>
               <Icon name="warning" size={13} color={COLORS.amber} />
-              <span>Original files will be <strong>permanently deleted</strong> from your Mac after each file is successfully copied and verified on the drive.</span>
+              <span>Original files will be <strong>permanently deleted</strong> from your {COMPUTER} once each copy on the drive has been checked against it.</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={onCancel} style={{ flex: 1, padding: '10px', borderRadius: 10, cursor: 'pointer', background: 'transparent', border: `1px solid ${COLORS.border}`, color: COLORS.textSecondary, fontSize: 13, fontFamily: FONT.sans }}>
@@ -250,7 +250,7 @@ export default function DriveConfirmModal({ files, drive, onDone, onCancel }: Pr
                 {result.failed.length === 0 ? 'Archive complete!' : 'Finished with some errors'}
               </div>
               <div style={{ fontSize: 12, color: COLORS.textMuted, marginTop: 6 }}>
-                {result.moved} file{result.moved !== 1 ? 's' : ''} moved and originals removed from your Mac
+                {result.doneIds.length} file{result.doneIds.length !== 1 ? 's' : ''} moved off your {COMPUTER}
               </div>
             </div>
 
@@ -266,7 +266,7 @@ export default function DriveConfirmModal({ files, drive, onDone, onCancel }: Pr
             )}
 
             <button
-              onClick={() => onDone(result.moved)}
+              onClick={() => onDone(result)}
               style={{
                 padding: '12px', borderRadius: 10, cursor: 'pointer',
                 background: COLORS.accentDim, border: `1px solid ${COLORS.accent}`,

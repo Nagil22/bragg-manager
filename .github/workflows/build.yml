@@ -14,38 +14,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Create adminSecret
-        run: |
-          cat > src/main/adminSecret.ts << 'EOF'
-          export const ADMIN_PASSWORD = '${{ secrets.ADMIN_PASSWORD }}';
-          EOF
       - run: npm ci
-      - name: Patch electron-builder PKG unlink bug
-        run: |
-          node -e "
-          const fs = require('fs');
-          const f = 'node_modules/app-builder-lib/out/targets/pkg.js';
-          let s = fs.readFileSync(f, 'utf8');
-          s = s.replace(/(unlink|remove)\(tempPkg\)/g, '\$1(tempPkg).catch(()=>{})');
-          fs.writeFileSync(f, s);
-          console.log('patched');
-          "
+      - run: npm run typecheck
+      - run: npm test
       - name: Build
         run: npm run build
-      - name: Package x64
-        run: npx electron-builder --mac --x64 --publish never
+      # Signs and notarises when the Apple secrets exist; otherwise falls back to an ad-hoc signature
+      - name: Package
+        run: |
+          if [ -z "$CSC_LINK" ]; then unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          npx electron-builder --mac --arm64 --x64 --publish never
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-      - name: Package arm64
-        run: npx electron-builder --mac --arm64 --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       - uses: actions/upload-artifact@v4
         with:
           name: mac-dmg
-          path: |
-            release/*.dmg
-            release/*.pkg
+          path: release/*.dmg
+          if-no-files-found: error
 
   build-win:
     runs-on: windows-latest
@@ -54,17 +43,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Create adminSecret
-        shell: pwsh
-        run: |
-          Set-Content -Path src/main/adminSecret.ts -Value "export const ADMIN_PASSWORD = '${{ secrets.ADMIN_PASSWORD }}';"
       - run: npm ci
+      - run: npm test
       - name: Package
         run: npm run build && npx electron-builder --win --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: win-exe
           path: release/*.exe
+          if-no-files-found: error
 
   release:
     needs: [build-mac, build-win]
@@ -95,19 +82,11 @@ jobs:
 
             | Platform | File | Notes |
             |----------|------|-------|
-            | macOS (Apple Silicon) | `*-arm64.pkg` | ✅ Recommended — installs automatically |
-            | macOS (Intel) | `*-x64.pkg` | ✅ Recommended — installs automatically |
-            | macOS (Apple Silicon) | `*-arm64.dmg` | Manual drag-to-Applications |
-            | macOS (Intel) | `*-x64.dmg` | Manual drag-to-Applications |
-            | Windows 10/11 | `*.exe` | |
+            | macOS (Apple Silicon) | `Bragg-Manager-mac-arm64.dmg` | Drag to Applications |
+            | macOS (Intel) | `Bragg-Manager-mac-x64.dmg` | Drag to Applications |
+            | Windows 10/11 | `Bragg-Manager-Setup.exe` | |
 
-            **macOS PKG:** Opens a standard installer wizard and removes the Gatekeeper warning automatically. Right-click → Open if macOS asks.
-
-            **macOS DMG (manual):** If you use the DMG instead, open Terminal and run once:
-            ```
-            xattr -cr /Applications/Bragg\ Manager.app
-            ```
+            If macOS blocks the first launch: System Settings → Privacy & Security → **Open Anyway**.
           files: |
             artifacts/mac/*.dmg
-            artifacts/mac/*.pkg
             artifacts/win/*.exe

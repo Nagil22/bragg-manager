@@ -1,7 +1,7 @@
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 
-module.exports = {
+module.exports = (_env, argv) => ({
   entry: './src/renderer/index.tsx',
   output: {
     path: path.resolve(__dirname, 'dist-renderer'),
@@ -23,10 +23,11 @@ module.exports = {
   plugins: [
     new HtmlWebpackPlugin({
       template: './src/renderer/index.html',
+      dev: argv.mode !== 'production',
     }),
   ],
   devServer: {
     port: 9000,
     hot: true,
   },
-};
+});

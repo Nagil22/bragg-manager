@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { FileMeta, Recommendation, StorageAction, ChatMessage, ScanContext } from '../shared/types';
+import { FileMeta, Recommendation, StorageAction, ActionResult, ChatMessage, ScanContext } from '../shared/types';
 
 contextBridge.exposeInMainWorld('storeSmartAPI', {
   // Scan
@@ -18,14 +18,14 @@ contextBridge.exposeInMainWorld('storeSmartAPI', {
   // Drive
   detectDrive: (): Promise<any> =>
     ipcRenderer.invoke('detect-drive'),
-  moveToDrive: (files: FileMeta[], driveMountPoint: string): Promise<any> =>
+  moveToDrive: (files: FileMeta[], driveMountPoint: string): Promise<ActionResult> =>
     ipcRenderer.invoke('move-to-drive', files, driveMountPoint),
-  aiMoveToDrive: (recs: Recommendation[], driveMountPoint: string): Promise<{ success: boolean; moved: number; failed: Array<{ file: string; error: string }> }> =>
+  aiMoveToDrive: (recs: Recommendation[], driveMountPoint: string): Promise<ActionResult> =>
     ipcRenderer.invoke('ai-move-to-drive', recs, driveMountPoint),
 
   // Actions
-  executeAction: (action: StorageAction, destination?: string): Promise<{ success: boolean; message: string }> =>
-    ipcRenderer.invoke('execute-action', action, destination),
+  executeAction: (action: StorageAction, suggestedFolder?: string): Promise<ActionResult> =>
+    ipcRenderer.invoke('execute-action', action, suggestedFolder),
 
   // Thumbnails
   getThumbnail: (filePath: string): Promise<string | null> =>
@@ -34,7 +34,7 @@ contextBridge.exposeInMainWorld('storeSmartAPI', {
   // Dialogs + device
   selectDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke('select-directory'),
-  getDeviceInfo: (): Promise<{ hostname: string; totalStorageGB: number }> =>
+  getDeviceInfo: (): Promise<{ hostname: string; totalStorageGB: number; usedStorageGB: number }> =>
     ipcRenderer.invoke('get-device-info'),
 
   // API key (safeStorage)
@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld('storeSmartAPI', {
   // Shell
   openExternal: (url: string): Promise<void> =>
     ipcRenderer.invoke('open-external', url),
+  showInFolder: (filePath: string): Promise<void> =>
+    ipcRenderer.invoke('show-in-folder', filePath),
 
   // Scan cache
   loadScanCache: (): Promise<{ files: FileMeta[]; recs: Recommendation[]; dirPath: string; timestamp: number } | null> =>
@@ -93,18 +95,10 @@ contextBridge.exposeInMainWorld('storeSmartAPI', {
     ipcRenderer.invoke('get-license-state'),
   activateLicense: (key: string): Promise<{ success: boolean; message: string }> =>
     ipcRenderer.invoke('activate-license', key),
-  incrementAiChat: (): Promise<void> =>
-    ipcRenderer.invoke('increment-ai-chat'),
-  incrementMove: (): Promise<void> =>
-    ipcRenderer.invoke('increment-move'),
-  incrementDelete: (): Promise<void> =>
-    ipcRenderer.invoke('increment-delete'),
+  deactivateLicense: (): Promise<{ success: boolean; message: string }> =>
+    ipcRenderer.invoke('deactivate-license'),
 
-  // Admin
-  adminVerifyPassword: (pwd: string): Promise<boolean> => ipcRenderer.invoke('admin-verify-password', pwd),
+  // Developer panel (handlers exist only in unpackaged builds)
   adminResetScans:  (): Promise<void>        => ipcRenderer.invoke('admin-reset-scans'),
   adminSetPro:      (isPro: boolean): Promise<void> => ipcRenderer.invoke('admin-set-pro', isPro),
-  adminFetchSales:  (token: string): Promise<any>   => ipcRenderer.invoke('admin-fetch-sales', token),
-  adminSaveToken:   (token: string): Promise<void>  => ipcRenderer.invoke('admin-save-token', token),
-  adminLoadToken:   (): Promise<string | null>      => ipcRenderer.invoke('admin-load-token'),
 });

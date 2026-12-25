@@ -1,17 +1,17 @@
 # Bragg Manager — Product Roadmap
 
 > **Stack:** Electron 42 · React 19 · TypeScript 6 · Webpack 5  
-> **Target:** macOS Apple Silicon + Windows · One-time purchase · ₦15,000 / $13
+> **Target:** macOS Apple Silicon + Windows · One-time purchase · ₦18,000
 
 ---
 
-## Current State (v1.0 — Shipping MVP)
+## Current State (v1.2)
 
 | Area | Status |
 |---|---|
 | Real folder picker + recursive scan | ✅ |
 | Rule engine (duplicates, old files, large files, junk) | ✅ |
-| AI enhancement via OpenRouter (Claude Haiku) | ✅ |
+| AI enhancement via OpenRouter (user's own key) | ✅ |
 | External drive detection + file archiving | ✅ |
 | File move / delete with UI update | ✅ |
 | Skip recommendation (session) | ✅ |
@@ -22,10 +22,13 @@
 | Scan cache persistence (browse during cooldown) | ✅ |
 | Onboarding flow (5-step first-run) | ✅ |
 | License system (4 free scans, 3-hr cooldown, Pro upgrade) | ✅ |
-| Gumroad payment integration | ✅ |
+| Paystack checkout + licence keys (`server/`) — needs deploying | ✅ |
 | macOS DMG packaging | ✅ |
 | Windows NSIS installer | ✅ |
-| Error boundaries | ❌ |
+| Error boundaries | ✅ |
+| Duplicates matched by contents, deletes go to Trash | ✅ |
+| Tests + typecheck in CI | ✅ |
+| Signed + notarised builds (needs Apple / Windows certificates) | ❌ |
 | Auto-updater | ❌ |
 | Scan history / delta | ❌ |
 

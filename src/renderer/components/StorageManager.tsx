@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useCallback, memo } from 'react';
 import logoSrc from '../assets/logoData';
 import { useStorage } from '../hooks/useStorage';
-import { Recommendation, FileMeta, DriveInfo } from '../../shared/types';
+import { aiErrorMessage } from '../hooks/useChat';
+import { ActionResult, Recommendation, FileMeta, DriveInfo } from '../../shared/types';
 import { LicenseState } from '../types/global';
-import { COLORS, FONT, formatFileSize, formatCount } from './constants';
+import { COLORS, FONT, formatFileSize, formatCount, uniqueBytes, COMPUTER, TRASH } from './constants';
 import Icon from './Icon';
 import GlowCircle from './GlowCircle';
 import ScanAnimation from './ScanAnimation';
@@ -12,7 +13,7 @@ import SettingsModal from './SettingsModal';
 import Toggle from './Toggle';
 import PaywallModal from './PaywallModal';
 import ErrorBoundary from './ErrorBoundary';
-import DriveConfirmModal, { getDriveDestPath } from './DriveConfirmModal';
+import DriveConfirmModal from './DriveConfirmModal';
 import OnboardingModal from './OnboardingModal';
 import AdminPanel from './AdminPanel';
 import RecsTab from './tabs/RecsTab';
@@ -24,11 +25,11 @@ const FREE_SCAN_LIMIT    = 4;
 const FREE_MOVE_LIMIT    = 3;
 const FREE_DELETE_LIMIT  = 3;
 const FREE_AI_CHAT_LIMIT = 1;
-const SCAN_COOLDOWN_MS   = 3 * 60 * 60 * 1000;
 
 // Files eligible for drive archiving: media > 50 MB
-function getDriveFileCandidates(files: FileMeta[]): FileMeta[] {
-  return files.filter(f => ['video', 'photo', 'audio'].includes(f.type) && f.size > 50 * 1024 * 1024);
+function getDriveFileCandidates(files: FileMeta[], mountPoint: string): FileMeta[] {
+  // Skip protected files (e.g. originals inside a Photos library) and files already on that drive
+  return files.filter(f => !f.risk && !f.path.startsWith(mountPoint) && ['video', 'photo', 'audio'].includes(f.type) && f.size > 50 * 1024 * 1024);
 }
 
 // ─── Memoised sub-components ─────────────────────────────────────────────────
@@ -123,8 +124,9 @@ export default function StorageManager() {
   const [nav,           setNav]           = useState<NavItem>('dashboard');
   const [freedBytes,    setFreedBytes]    = useState(0);
   const [useAI,         setUseAI]         = useState(false);
-  const [deviceName,    setDeviceName]    = useState('My Mac');
-  const [totalStorage,  setTotalStorage]  = useState(256);
+  const [deviceName,    setDeviceName]    = useState(`My ${COMPUTER}`);
+  const [totalStorage,  setTotalStorage]  = useState(0);
+  const [usedStorage,   setUsedStorage]   = useState(0);
   const [showSettings,  setShowSettings]  = useState(false);
   const [license,       setLicense]       = useState<LicenseState>({
     scanCount: 0, isPro: false, trialExpired: false, scanCooldownActive: false,
@@ -135,22 +137,27 @@ export default function StorageManager() {
   const [showDriveModal, setShowDriveModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showAdmin,      setShowAdmin]      = useState(false);
-  const [adminUnlocked,  setAdminUnlocked]  = useState(false);
+  const [notice,         setNotice]         = useState<string | null>(null);
+
+  const refreshDevice = useCallback(() => {
+    window.storeSmartAPI.getDeviceInfo()
+      .then(i => { setDeviceName(i.hostname); setTotalStorage(i.totalStorageGB); setUsedStorage(i.usedStorageGB); })
+      .catch(() => {});
+  }, []);
 
   // ── Initialise ────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    window.storeSmartAPI.getDeviceInfo()
-      .then(i => { setDeviceName(i.hostname); setTotalStorage(i.totalStorageGB); })
-      .catch(() => {});
+    refreshDevice();
     refreshLicense();
     window.storeSmartAPI.getOnboarded()
       .then(done => { if (!done) setShowOnboarding(true); })
       .catch(() => {});
   }, []);
 
-  // Admin shortcut: Cmd+Shift+A (mac) / Ctrl+Shift+A (win)
+  // Developer panel: Cmd+Shift+A (mac) / Ctrl+Shift+A (win). Compiled out of production builds.
   useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
     const handler = (e: KeyboardEvent) => {
       // e.code is layout-independent; e.key shifts with modifier keys
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyA') {
@@ -202,10 +209,10 @@ export default function StorageManager() {
       .map(([name, v]) => ({ name: name[0].toUpperCase() + name.slice(1), ...v }));
   }, [files]);
 
-  const totalUsedGB      = useMemo(() => files.reduce((s, f) => s + f.size, 0) / 1e9, [files]);
-  const totalReclaimable = useMemo(() => displayedRecs.reduce((s, r) => s + r.sizeBytes, 0), [displayedRecs]);
-  const dupCount         = useMemo(() => displayedRecs.filter(r => r.id.startsWith('dup-')).length, [displayedRecs]);
-  const driveCandidates  = useMemo(() => getDriveFileCandidates(files), [files]);
+  const scannedBytes     = useMemo(() => files.reduce((s, f) => s + f.size, 0), [files]);
+  const totalReclaimable = useMemo(() => uniqueBytes(displayedRecs), [displayedRecs]);
+  const dupCount         = useMemo(() => displayedRecs.find(r => r.id === 'dup-all')?.files.length ?? 0, [displayedRecs]);
+  const driveCandidates  = useMemo(() => (drive ? getDriveFileCandidates(files, drive.mountPoint) : []), [files, drive]);
   const driveCandidateBytes = useMemo(() => driveCandidates.reduce((s, f) => s + f.size, 0), [driveCandidates]);
 
   const trialScansLeft = Math.max(0, FREE_SCAN_LIMIT - license.scanCount);
@@ -222,41 +229,57 @@ export default function StorageManager() {
     const dir = await window.storeSmartAPI.selectDirectory();
     if (!dir) return;
 
-    setFreedBytes(0); setDrive(null);
+    setNotice(null); setDrive(null);
 
-    const result = await scan(dir);
-    if (result === null) return; // cancelled
-
-    refreshLicense();
+    let recs: Recommendation[] | null;
+    try {
+      recs = await scan(dir);
+    } catch (e: any) {
+      const raw = String(e?.message ?? '');
+      setNotice(raw.includes('EMPTY') ? 'That folder has no files Bragg Manager can read. This didn\'t use up a scan.'
+        : /EPERM|EACCES/.test(raw) ? `Your ${COMPUTER} blocked access to that folder. Allow Bragg Manager in your privacy settings, then try again.`
+        : 'The scan failed. Please try again.');
+      return;
+    } finally {
+      refreshLicense();
+    }
+    if (recs === null) return; // cancelled
+    setFreedBytes(0);
+    setNav('dashboard');
 
     // Detect external drive after scan
     window.storeSmartAPI.detectDrive().then(d => setDrive(d)).catch(() => {});
 
-    if (useAI) await enhanceWithAI();
+    if (useAI) {
+      try { await enhanceWithAI(recs); }
+      catch (e: any) { setNotice(`AI suggestions unavailable: ${aiErrorMessage(String(e?.message ?? ''))}`); }
+    }
   }, [license, scan, enhanceWithAI, useAI, refreshLicense]);
 
   const handleCancelScan = useCallback(() => window.storeSmartAPI.cancelScan(), []);
 
-  const handleActionSuccess = useCallback(async (rec: Recommendation) => {
-    setFreedBytes(prev => prev + rec.sizeBytes);
-    await removeFiles(new Set(rec.files.map((f: FileMeta) => f.id)));
-    if (!license.isPro) {
-      if (rec.type === 'delete') {
-        window.storeSmartAPI.incrementDelete().catch(() => {});
-      } else {
-        window.storeSmartAPI.incrementMove().catch(() => {});
-      }
-      refreshLicense();
-    }
-  }, [license.isPro, removeFiles, refreshLicense]);
+  /** Drop exactly the files that were handled — skipped ones stay listed. */
+  const applyResult = useCallback((result: ActionResult) => {
+    refreshLicense();
+    refreshDevice();
+    if (result.doneIds.length === 0) return;
+    setFreedBytes(prev => prev + result.doneBytes);
+    removeFiles(new Set(result.doneIds));
+  }, [removeFiles, refreshLicense, refreshDevice]);
 
-  const handleDriveDone = useCallback((moved: number) => {
+  const handleActionDone = useCallback((rec: Recommendation, result: ActionResult) => {
+    applyResult(result);
+    const n = `${result.doneIds.length} file${result.doneIds.length !== 1 ? 's' : ''}`;
+    const skipped = result.failed.length ? ` ${result.failed.length} skipped: ${result.failed[0].error}.` : '';
+    setNotice(rec.type === 'delete'
+      ? `${n} moved to the ${TRASH}. Empty it to free the space.${skipped}`
+      : `${n} moved.${skipped}`);
+  }, [applyResult]);
+
+  const handleDriveDone = useCallback((result: ActionResult) => {
     setShowDriveModal(false);
-    if (moved > 0) {
-      const movedIds = new Set(driveCandidates.slice(0, moved).map(f => f.id));
-      removeFiles(movedIds);
-    }
-  }, [driveCandidates, removeFiles]);
+    applyResult(result);
+  }, [applyResult]);
 
   // ── Sidebar ───────────────────────────────────────────────────────────────
 
@@ -392,11 +415,11 @@ export default function StorageManager() {
       )}
       {freedBytes > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 20, background: COLORS.accentDim, border: `1px solid rgba(0,212,184,0.3)`, fontSize: 11, color: COLORS.accent, fontWeight: 600 }}>
-          <Icon name="check" size={11} color={COLORS.accent} /> {formatFileSize(freedBytes)} freed
+          <Icon name="check" size={11} color={COLORS.accent} /> {formatFileSize(freedBytes)} cleared
         </div>
       )}
       <div style={{ fontSize: 11, color: COLORS.textSecondary, background: COLORS.surface, padding: '4px 10px', borderRadius: 6, border: `1px solid ${COLORS.border}` }}>
-        {deviceName} — {totalStorage} GB
+        {deviceName}{totalStorage > 0 ? ` — ${totalStorage} GB` : ''}
       </div>
     </div>
   );
@@ -424,7 +447,7 @@ export default function StorageManager() {
       {!isScanning && !hasData && cacheLoaded && <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', overflowY: 'auto', padding: '36px 24px' }}>
         <div style={{ maxWidth: 540, width: '100%' }}>
           <h1 style={{ fontSize: 26, fontWeight: 700, color: COLORS.textPrimary, letterSpacing: '-0.03em', marginBottom: 8 }}>
-            Good {getTimeOfDay()}, {deviceName} 👋
+            Good {getTimeOfDay()} 👋
           </h1>
           <p style={{ fontSize: 14, color: COLORS.textSecondary, lineHeight: 1.7, marginBottom: 24 }}>
             Bragg Manager analyses your folders and surfaces what's safe to remove — on macOS and Windows.
@@ -432,7 +455,7 @@ export default function StorageManager() {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 18 }}>
             {[
-              { emoji: '🔁', label: 'Duplicate detection', desc: 'Find identical files wasting space',  color: COLORS.blue },
+              { emoji: '🔁', label: 'Duplicate detection', desc: 'Files with exactly the same contents',  color: COLORS.blue },
               { emoji: '📦', label: 'Large file finder',   desc: 'Surface files over 500 MB',          color: COLORS.red  },
               { emoji: '🕒', label: 'Old file cleanup',    desc: 'Files untouched for over a year',    color: COLORS.amber },
               { emoji: '🧹', label: 'Junk removal',        desc: 'Cache, temp and log files',          color: COLORS.purple },
@@ -446,7 +469,7 @@ export default function StorageManager() {
           </div>
 
           <div style={{ marginBottom: 16 }}>
-            <Toggle checked={useAI} onChange={setUseAI} icon="🤖" label="AI Enhancement" sublabel="Claude Haiku adds folder suggestions & plain-English reasoning" />
+            <Toggle checked={useAI} onChange={setUseAI} icon="🤖" label="AI Enhancement" sublabel="Adds folder suggestions and reasons. Needs your own free OpenRouter key; sends file names, not contents" />
           </div>
 
           {license.scanCooldownActive ? (
@@ -501,16 +524,16 @@ export default function StorageManager() {
         {/* Stats */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
           <StatCard label="Total files"      value={files.length.toLocaleString()}             color={COLORS.blue} />
-          <StatCard label="Reclaimable"      value={formatFileSize(totalReclaimable)}           color={COLORS.accent} />
-          <StatCard label="Duplicate groups" value={dupCount.toLocaleString()}                  color={COLORS.amber} />
-          <StatCard label="Space freed"      value={freedBytes > 0 ? formatFileSize(freedBytes) : '—'} color={COLORS.green} />
+          <StatCard label="Can clean up"     value={formatFileSize(totalReclaimable)}           color={COLORS.accent} />
+          <StatCard label="Duplicate copies" value={dupCount.toLocaleString()}                  color={COLORS.amber} />
+          <StatCard label="Cleared"     value={freedBytes > 0 ? formatFileSize(freedBytes) : '—'} color={COLORS.green} />
         </div>
 
         {/* Device + breakdown */}
         <div style={{ display: 'grid', gridTemplateColumns: '200px 1fr', gap: 14 }}>
           <div style={{ background: COLORS.surface, borderRadius: 14, border: `1px solid ${COLORS.border}`, padding: '18px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
             <div style={{ fontSize: 10, fontWeight: 600, color: COLORS.textMuted, letterSpacing: '0.07em', textTransform: 'uppercase', alignSelf: 'flex-start' }}>Device</div>
-            <GlowCircle total={totalStorage} used={totalUsedGB} size={140} />
+            <GlowCircle total={totalStorage} used={usedStorage} size={140} />
           </div>
           <div style={{ background: COLORS.surface, borderRadius: 14, border: `1px solid ${COLORS.border}`, padding: '18px 22px' }}>
             <div style={{ fontSize: 10, fontWeight: 600, color: COLORS.textMuted, letterSpacing: '0.07em', textTransform: 'uppercase', marginBottom: 14 }}>File breakdown</div>
@@ -527,7 +550,7 @@ export default function StorageManager() {
                       </span>
                     </div>
                     <div style={{ height: 3, background: COLORS.surfaceHover, borderRadius: 2, overflow: 'hidden' }}>
-                      <div style={{ height: '100%', borderRadius: 2, background: cat.color, width: `${Math.min((cat.size / Math.max(totalStorage * 1e9, 1)) * 100, 100)}%`, transition: 'width 1s ease' }} />
+                      <div style={{ height: '100%', borderRadius: 2, background: cat.color, width: `${Math.min((cat.size / Math.max(scannedBytes, 1)) * 100, 100)}%`, transition: 'width 1s ease' }} />
                     </div>
                   </div>
                 </div>
@@ -549,7 +572,7 @@ export default function StorageManager() {
                   {displayedRecs.length} recommendation{displayedRecs.length !== 1 ? 's' : ''} ready
                 </div>
                 <div style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2 }}>
-                  Free up {formatFileSize(totalReclaimable)} · Click to review
+                  Up to {formatFileSize(totalReclaimable)} to clean up or move · Click to review
                 </div>
               </div>
             </div>
@@ -572,7 +595,7 @@ export default function StorageManager() {
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: COLORS.textPrimary }}>Archive to {drive.name}</div>
                   <div style={{ fontSize: 11, color: COLORS.textMuted, marginTop: 2 }}>
-                    {driveCandidates.length} media file{driveCandidates.length !== 1 ? 's' : ''} · {formatFileSize(driveCandidateBytes)} will be freed from your Mac
+                    {driveCandidates.length} media file{driveCandidates.length !== 1 ? 's' : ''} · {formatFileSize(driveCandidateBytes)} will be freed from your {COMPUTER}
                   </div>
                 </div>
               </div>
@@ -582,7 +605,7 @@ export default function StorageManager() {
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button
-                onClick={() => setShowDriveModal(true)}
+                onClick={() => (movesLeft <= 0 ? setShowPaywall(true) : setShowDriveModal(true))}
                 style={{
                   flex: 1, padding: '9px', borderRadius: 9, cursor: 'pointer',
                   background: 'rgba(10,132,255,0.15)', border: `1px solid rgba(10,132,255,0.4)`,
@@ -612,7 +635,7 @@ export default function StorageManager() {
               freedSpace={freedBytes / 1e9}
               aiEnabled={useAI}
               onSkip={skipRec}
-              onActionSuccess={handleActionSuccess}
+              onActionDone={handleActionDone}
               movesLeft={movesLeft}
               deletesLeft={deletesLeft}
               onShowPaywall={() => setShowPaywall(true)}
@@ -666,7 +689,8 @@ export default function StorageManager() {
           <div style={{ maxWidth: 360 }}>
             <ExternalDrivePanel
               aiRecs={displayedRecs}
-              onFilesArchived={ids => removeFiles(ids)}
+              onArchived={applyResult}
+              onShowPaywall={() => setShowPaywall(true)}
             />
           </div>
         </div>
@@ -695,16 +719,22 @@ export default function StorageManager() {
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
         {topbar}
+        {notice && (
+          <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', background: COLORS.surfaceHover, borderBottom: `1px solid ${COLORS.border}`, fontSize: 12, lineHeight: 1.5, flexShrink: 0 }}>
+            <span style={{ flex: 1 }}>{notice}</span>
+            <button aria-label="Dismiss" onClick={() => setNotice(null)} style={{ background: 'none', border: 'none', color: COLORS.textSecondary, cursor: 'pointer', fontSize: 16 }}>×</button>
+          </div>
+        )}
         {panels}
       </div>
 
-      {showSettings  && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showSettings  && <SettingsModal onClose={() => { setShowSettings(false); refreshLicense(); }} />}
       {showPaywall   && (
         <PaywallModal
           scansUsed={license.scanCount}
           freeLimit={FREE_SCAN_LIMIT}
           onActivated={() => { setShowPaywall(false); refreshLicense(); }}
-          onClose={license.trialExpired ? undefined : () => setShowPaywall(false)}
+          onClose={() => setShowPaywall(false)}
         />
       )}
       {showDriveModal && drive && driveCandidates.length > 0 && (
@@ -718,13 +748,11 @@ export default function StorageManager() {
       {showOnboarding && (
         <OnboardingModal onDone={() => setShowOnboarding(false)} />
       )}
-      {showAdmin && (
+      {process.env.NODE_ENV !== 'production' && showAdmin && (
         <AdminPanel
           license={license}
           onLicenseChange={refreshLicense}
           onClose={() => setShowAdmin(false)}
-          unlocked={adminUnlocked}
-          onUnlock={() => setAdminUnlocked(true)}
         />
       )}
     </div>

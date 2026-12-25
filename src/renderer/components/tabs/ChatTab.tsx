@@ -38,11 +38,7 @@ function ChatTab({ scanContext, license, onShowPaywall, onAfterChat }: Props) {
     if (!text || !scanContext || isThinking) return;
     if (chatsLeft <= 0) { onShowPaywall(); return; }
     setInput('');
-    send(text, scanContext, () => {
-      if (!license.isPro) {
-        window.storeSmartAPI.incrementAiChat().then(onAfterChat).catch(() => {});
-      }
-    });
+    send(text, scanContext, onAfterChat).then(ok => { if (!ok) setInput(text); });
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
 

@@ -1,19 +1,20 @@
 /**
  * License + trial management.
  *
- * Free tier: 7 scans per 3-week period, 3-hour cooldown between scans.
- * Paid: unlimited scans, all features. Validated via Gumroad API.
+ * Free tier: 4 scans per 3-week period with a 3-hour cooldown, plus 3 deletes, 3 moves and 1 AI question.
+ * Paid: unlimited scans, all features. Paid through Paystack; keys are checked by our store (server/).
  */
 import { app } from 'electron';
 import * as fs from 'fs-extra';
 import * as path from 'path';
+import { STORE_URL } from '../shared/store';
 
 export const FREE_SCAN_LIMIT  = 4;
 export const SCAN_COOLDOWN_MS = 3 * 60 * 60 * 1000;       // 3 hours between scans
 const RESET_INTERVAL_MS       = 21 * 24 * 60 * 60 * 1000; // 3 weeks trial reset
 
-// Lemon Squeezy licence activation endpoint — no product ID needed, just the key + instance name
-const LS_ACTIVATE = 'https://api.lemonsqueezy.com/v1/licenses/activate';
+// BRAGG_STORE_URL lets an unpackaged build talk to a local test store
+const storeUrl = () => (!app.isPackaged && process.env.BRAGG_STORE_URL) || STORE_URL;
 
 export const FREE_AI_CHAT_LIMIT  = 1;
 export const FREE_MOVE_LIMIT     = 3;
@@ -37,6 +38,7 @@ interface PersistedState {
   scanCount:    number;
   isPro:        boolean;
   licenseKey?:  string;
+  instanceId?:  string; // this device's activation on the store
   activatedAt?: number;
   lastScanAt?:  number;
   lastResetAt?: number;
@@ -54,8 +56,10 @@ function readRaw(): PersistedState {
     const raw = fs.readJsonSync(licensePath());
     return {
       scanCount:    raw.scanCount    ?? 0,
-      isPro:        raw.isPro        ?? false,
+      // Shipped builds only honour Pro when it came from a licence key
+      isPro:        raw.isPro === true && (!app.isPackaged || !!raw.licenseKey),
       licenseKey:   raw.licenseKey,
+      instanceId:   raw.instanceId,
       activatedAt:  raw.activatedAt,
       lastScanAt:   raw.lastScanAt,
       lastResetAt:  raw.lastResetAt ?? Date.now(),
@@ -145,27 +149,63 @@ export function setProMode(isPro: boolean): void {
   writeState({ ...s, isPro, licenseKey: isPro ? s.licenseKey : undefined, activatedAt: isPro ? s.activatedAt : undefined });
 }
 
-export async function activateLicense(key: string): Promise<{ success: boolean; message: string }> {
+/** What a free user may still do. Checked here, in the main process, before anything runs. */
+export function canUse(kind: 'move' | 'delete' | 'chat'): boolean {
+  const s = getLicenseState();
+  if (s.isPro) return true;
+  if (kind === 'move')   return s.moveCount   < FREE_MOVE_LIMIT;
+  if (kind === 'delete') return s.deleteCount < FREE_DELETE_LIMIT;
+  return s.aiChatCount < FREE_AI_CHAT_LIMIT;
+}
+
+async function callLicenseApi(endpoint: 'activate' | 'validate' | 'deactivate', params: Record<string, string | undefined>): Promise<any> {
+  const res = await fetch(`${storeUrl()}/api/license/${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`Licence server ${res.status}`); // the store answers 200 for every clear yes/no
+  return res.json();
+}
+
+const deviceLabel = () => (process.platform === 'win32' ? 'Windows PC' : 'Mac');
+
+export async function activateLicense(rawKey: string): Promise<{ success: boolean; message: string }> {
+  const key = rawKey.trim().toUpperCase();
+  if (!key) return { success: false, message: 'Enter your licence key.' };
   try {
-    // Lemon Squeezy activate: ties the key to this machine instance
-    const res = await fetch(LS_ACTIVATE, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        license_key:   key.trim(),
-        instance_name: require('os').hostname(),
-      }).toString(),
-    });
-    const data: any = await res.json();
-    // Lemon Squeezy returns { activated: true } on success or { error: "..." } on failure
-    if (!data.activated) {
-      const msg = data.error ?? 'Invalid licence key.';
-      return { success: false, message: msg };
-    }
-    const s = readRaw();
-    writeState({ ...s, isPro: true, licenseKey: key.trim(), activatedAt: Date.now() });
+    const data = await callLicenseApi('activate', { key, device: deviceLabel() });
+    if (!data.activated) return { success: false, message: data.error ?? 'Invalid licence key.' };
+    writeState({ ...readRaw(), isPro: true, licenseKey: key, instanceId: data.instanceId, activatedAt: Date.now() });
     return { success: true, message: 'Licence activated. Welcome to Pro!' };
   } catch {
-    return { success: false, message: 'Could not reach activation server. Check your internet connection.' };
+    return { success: false, message: 'Could not reach the activation server. Check your internet connection and try again.' };
   }
+}
+
+/** Free this device's activation so the key can be used on another one. */
+export async function deactivateLicense(): Promise<{ success: boolean; message: string }> {
+  const s = readRaw();
+  if (!s.licenseKey) return { success: false, message: 'No licence on this device.' };
+  try {
+    if (s.instanceId) await callLicenseApi('deactivate', { key: s.licenseKey, instanceId: s.instanceId });
+    writeState({ ...readRaw(), isPro: false, licenseKey: undefined, instanceId: undefined, activatedAt: undefined });
+    return { success: true, message: 'Licence removed from this device.' };
+  } catch {
+    return { success: false, message: 'Could not reach the licence server. Try again when online.' };
+  }
+}
+
+/**
+ * Background check on launch: drops Pro for refunded or made-up keys.
+ * Being offline, or any unclear answer, never takes Pro away from a paying user.
+ */
+export async function revalidateLicense(): Promise<void> {
+  const s = readRaw();
+  if (!s.isPro || !s.licenseKey) return;
+  try {
+    const data = await callLicenseApi('validate', { key: s.licenseKey });
+    if (data.revoked === true) writeState({ ...readRaw(), isPro: false });
+  } catch { /* offline — keep Pro */ }
 }
