@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    # Branch builds only produce test artifacts; the release job runs for version tags alone
+    branches: [main, mvp-launch]
     tags:
       - 'v*'
   workflow_dispatch:
